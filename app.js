@@ -1016,7 +1016,7 @@
         pipWin = await window.documentPictureInPicture.requestWindow({ width: w, height: h });
         // the app's fonts, so the time keeps the same face
         document.querySelectorAll('link[rel="stylesheet"]').forEach(l => { const c = pipWin.document.createElement('link'); c.rel = 'stylesheet'; c.href = l.href; if (/fonts/.test(l.href)) pipWin.document.head.appendChild(c); });
-        MiniView.mount(pipWin.document, { toggle: toggleTimer, finish: () => { finish(); return true; }, setOpt: setMiniOpt, resize: resizePip });
+        MiniView.mount(pipWin.document, { toggle: toggleTimer, finish: () => { finish(); return true; }, setOpt: setMiniOpt, resize: resizePip, eye: () => ML.eyeTap && ML.eyeTap() });
         pipWin.addEventListener('pagehide', () => { pipWin = null; });
         renderTimer();
         return;
@@ -1029,7 +1029,8 @@
     if (!pipWin) return;
     MiniView.render(pipWin.document, { remaining: rem, total: S.total, running: running(), mode: S.mode, lang: S.lang,
       task: S.mode === 'break' ? t(S.breakTip || 'tip_water') : (activeTitle() || t('free_focus')),
-      opts: S.mini, accent: miniAccent, forcePlain: soberOn() });
+      opts: S.mini, accent: miniAccent, forcePlain: soberOn(),
+      eye: ML.eyeState ? ML.eyeState() : null, rm: ML.reducedMotion() });
   }
   // The extension popup asks the open app to finish (only the app records sessions)
   if (IS_EXT && chrome.runtime && chrome.runtime.onMessage) chrome.runtime.onMessage.addListener((msg, sender, reply) => {

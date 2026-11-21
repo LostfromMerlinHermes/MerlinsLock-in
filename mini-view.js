@@ -13,8 +13,8 @@ window.MiniView = (() => {
   const MENU_SIZE = [260, 252];
 
   const STR = {
-    fr: { pause: 'Pause', resume: 'Reprendre', start: 'Démarrer', finish: 'Terminer', menu: 'Réglages du mini chrono', style: 'Style', pill: 'Pastille', bar: 'Barre', dial: 'Cadran', size: 'Taille', s: 'P', m: 'M', l: 'G', bright: 'Luminosité au repos', colors: 'Couleurs', world: 'Monde', plain: 'Sobres', always: 'Toujours montrer la tâche', back: 'Fermer', free: 'Focus libre', brk: 'Lève-toi, étire-toi, bois de l’eau', open_app: 'Ouvre l’app pour terminer', none: 'Ouvre MerlinsLockIN pour commencer' },
-    en: { pause: 'Pause', resume: 'Resume', start: 'Start', finish: 'Finish', menu: 'Floating timer settings', style: 'Style', pill: 'Pill', bar: 'Bar', dial: 'Dial', size: 'Size', s: 'S', m: 'M', l: 'L', bright: 'Brightness at rest', colors: 'Colours', world: 'World', plain: 'Plain', always: 'Always show the task', back: 'Close', free: 'Free focus', brk: 'Stand up, stretch, drink water', open_app: 'Open the app to finish', none: 'Open MerlinsLockIN to start' },
+    fr: { pause: 'Pause', resume: 'Reprendre', start: 'Démarrer', finish: 'Terminer', menu: 'Réglages du mini chrono', style: 'Style', pill: 'Pastille', bar: 'Barre', dial: 'Cadran', size: 'Taille', s: 'P', m: 'M', l: 'G', bright: 'Luminosité au repos', colors: 'Couleurs', world: 'Monde', plain: 'Sobres', always: 'Toujours montrer la tâche', back: 'Fermer', free: 'Focus libre', brk: 'Lève-toi, étire-toi, bois de l’eau', open_app: 'Ouvre l’app pour terminer', none: 'Ouvre MerlinsLockIN pour commencer', eye: 'Regarde au loin, puis touche ici' },
+    en: { pause: 'Pause', resume: 'Resume', start: 'Start', finish: 'Finish', menu: 'Floating timer settings', style: 'Style', pill: 'Pill', bar: 'Bar', dial: 'Dial', size: 'Size', s: 'S', m: 'M', l: 'L', bright: 'Brightness at rest', colors: 'Colours', world: 'World', plain: 'Plain', always: 'Always show the task', back: 'Close', free: 'Free focus', brk: 'Stand up, stretch, drink water', open_app: 'Open the app to finish', none: 'Open MerlinsLockIN to start', eye: 'Look far away, then tap here' },
   };
 
   const CSS = `
@@ -85,6 +85,24 @@ window.MiniView = (() => {
     .mp-chk input, .mp-row input[type=range] { accent-color: var(--acc); }
     .mp-row input[type=range] { width: 100%; margin: 0; }
     .mp-close { justify-self: end; border: 1px solid var(--line); border-radius: 7px; padding: 3px 12px; }
+    /* eye rest reminder (3.117): a cold light breathes on the window's edge; still, with the time in the far colour, in reduced motion */
+    :root { --eye: color-mix(in srgb, #9cc8ea 82%, var(--acc)); }
+    :root[data-colors="plain"] { --eye: #ffffff; }
+    .eye { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 3s;
+      box-shadow: inset 0 0 0 1px var(--eye), inset 0 0 18px color-mix(in srgb, var(--eye) 42%, transparent); }
+    .s-dial .eye { inset: 5%; border-radius: 50%; box-shadow: 0 0 0 1px var(--eye), 0 0 16px color-mix(in srgb, var(--eye) 45%, transparent), inset 0 0 14px color-mix(in srgb, var(--eye) 30%, transparent); }
+    @keyframes eyeb { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+    .mini.eye-on .eye { opacity: 1; animation: eyeb 8s ease-in-out infinite; }
+    .mini.eye-count .eye { animation: none; opacity: 0; transition: opacity 20s linear; }
+    .mini.eye-on { cursor: pointer; }
+    .mini.menu .eye { display: none; }
+    .mini.eye-count { cursor: default; }
+    .eye-n { display: none; font-family: "Atkinson Hyperlegible Mono", Consolas, monospace; font-size: 11px; color: var(--eye); white-space: nowrap; }
+    .mini.eye-count .eye-n { display: inline; }
+    .mini.eye-rm.eye-on .eye { animation: none; opacity: .8; }
+    .mini.eye-rm.eye-count .eye { opacity: 0; }
+    .mini.eye-rm.eye-on:not(.eye-count) .tm { color: color-mix(in srgb, var(--eye) 85%, var(--tm)); transition: color 4s; }
+    @media (prefers-reduced-motion: reduce) { .mini.eye-on .eye { animation: none; opacity: .8; } .mini.eye-count .eye { opacity: 0; } }
     .say { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 8px; font-size: 11px; background: var(--bg); color: var(--tm); text-align: center; }
   `;
 
@@ -121,6 +139,8 @@ window.MiniView = (() => {
     root.addEventListener('focusin', () => open(true));
     root.addEventListener('focusout', () => { clearTimeout(state.foldT); state.foldT = setTimeout(() => { if (!root.matches(':hover')) open(false); }, 2000); });
     root.addEventListener('click', async e => {
+      // eye rest reminder showing: a tap anywhere but on a button turns it off
+      if (!e.target.closest('[data-a]') && state.last && state.last.eye && state.last.eye.s === 'on' && h.eye) { h.eye(); return; }
       const b = e.target.closest('[data-a]'); if (!b) return;
       const a = b.dataset.a, d = state.last; if (!d) return;
       if (a === 'toggle') h.toggle && h.toggle();
@@ -163,7 +183,7 @@ window.MiniView = (() => {
     </div>`;
   }
 
-  // d: { remaining, total, running, mode, task, lang, opts, accent, forcePlain }
+  // d: { remaining, total, running, mode, task, lang, opts, accent, forcePlain, eye: {s: 'on'|'count', left} | null, rm }
   function render(doc, d) {
     const root = doc && doc.getElementById('m-root'); if (!root) return;
     const s = doc.__mini; s.last = d;
@@ -198,15 +218,18 @@ window.MiniView = (() => {
       } else {
         face = `${o.ring ? `<svg class="ring-s" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#2a2534" stroke-width="2.2"/><circle id="m-ring" cx="8" cy="8" r="6" fill="none" stroke-width="2.2" stroke-dasharray="${RC.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>` : ''}<span class="tm" id="m-clock"></span>${more}`;
       }
-      root.innerHTML = `<div class="face">${face}</div>${s.menu ? menuHtml(d, o) : ''}`;
+      face = face.replace('id="m-clock"></span>', 'id="m-clock"></span><span class="eye-n" id="m-eye"></span>');
+      root.innerHTML = `<div class="face">${face}</div><div class="eye"></div>${s.menu ? menuHtml(d, o) : ''}`;
     }
-    root.className = `mini s-${o.style}${o.hover ? '' : ' always'}${root.classList.contains('open') ? ' open' : ''}${s.menu ? ' menu' : ''}${!d.running && started ? ' paused' : ''}${done ? ' done' : ''}`;
+    root.className = `mini s-${o.style}${o.hover ? '' : ' always'}${root.classList.contains('open') ? ' open' : ''}${s.menu ? ' menu' : ''}${!d.running && started ? ' paused' : ''}${done ? ' done' : ''}${d.eye ? ' eye-on' : ''}${d.eye && d.eye.s === 'count' ? ' eye-count' : ''}${d.rm ? ' eye-rm' : ''}`;
+    root.title = d.eye && d.eye.s === 'on' ? tr(d, 'eye') : '';
     const el = id => doc.getElementById(id);
     el('m-clock').textContent = fmtClock(rem);
     if (el('m-task')) { el('m-task').textContent = task; el('m-task').title = task; }
     if (el('m-ring')) el('m-ring').style.strokeDashoffset = (RC * (1 - frac)).toFixed(2);
     if (el('m-arc')) el('m-arc').style.strokeDashoffset = (DC * (1 - frac)).toFixed(2);
     if (el('m-bar')) el('m-bar').style.width = (100 * frac).toFixed(1) + '%';
+    if (el('m-eye')) el('m-eye').textContent = d.eye && d.eye.s === 'count' ? d.eye.left + ' s' : '';
     if (el('mp-bv')) el('mp-bv').textContent = o.bright + ' %';
     doc.title = (d.running ? fmtClock(rem) + ' · ' : '') + 'MerlinsLockIN';
   }

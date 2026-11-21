@@ -21,8 +21,9 @@
       ln_ask: 'Session finie. « {m} » t’a aidé ?', ln_yes: 'Oui', ln_notreally: 'Pas vraiment', ln_skip: 'Passer', ln_answer: 'Répondre', ln_noted: 'Noté. Mes méthodes en tient compte.', ln_helped: 'A aidé {y} fois sur {n}',
       ln_open_cards: 'Ouvrir les flashcards', ln_open_day: 'Ouvrir le Calendrier', ln_open_room: 'Ouvrir Rooms', ln_open_prep: 'Préparer ma journée',
       ln_mine: 'Mes méthodes', ln_keep: 'Garder', ln_kept: 'Gardée', ln_add: 'Ajouter au Plan', ln_added: 'Ajoutée à aujourd’hui dans le Plan.',
-      eye_opt: 'Rappel pour reposer les yeux, toutes les 20 min', eye_hint: 'Une ligne discrète sous le cadran pendant le focus, sans son. Elle repart seule au bout d’une minute.', eye_set: 'Yeux',
-      eye_line: 'Regarde au loin 20 s', eye_hide: 'Masquer', eye_on: 'Activer le rappel', eye_off: 'Désactiver le rappel',
+      eye_opt: 'Rappel pause des yeux', eye_hint: 'Une lumière douce sur le chrono pendant le focus, sans son. Regarde au loin, puis touche le chrono.', eye_set: 'Yeux',
+      eye_every: 'Toutes les', eye_count: 'Compter 20 s après le toucher', eye_cue: 'Regarde au loin', eye_left: '{n} s', eye_tap: 'Fait, éteindre le rappel',
+      eye_on: 'Activer le rappel', eye_off: 'Désactiver le rappel',
     },
     en: {
       tab_learn: 'Learn', ln_sug: 'Suggested for {mood}', ln_q: 'What’s hard right now?', ln_all: 'All methods', ln_back: 'Back',
@@ -35,11 +36,12 @@
       ln_ask: 'Session done. Did "{m}" help?', ln_yes: 'Yes', ln_notreally: 'Not really', ln_skip: 'Skip', ln_answer: 'Answer', ln_noted: 'Noted. My methods takes it into account.', ln_helped: 'Helped {y} times out of {n}',
       ln_open_cards: 'Open flashcards', ln_open_day: 'Open Calendar', ln_open_room: 'Open Rooms', ln_open_prep: 'Plan my day',
       ln_mine: 'My methods', ln_keep: 'Keep', ln_kept: 'Kept', ln_add: 'Add to Plan', ln_added: 'Added to today in the Plan.',
-      eye_opt: 'Eye rest reminder, every 20 min', eye_hint: 'A quiet line under the dial during focus, no sound. It leaves on its own after a minute.', eye_set: 'Eyes',
-      eye_line: 'Look far away for 20 s', eye_hide: 'Hide', eye_on: 'Turn the reminder on', eye_off: 'Turn the reminder off',
+      eye_opt: 'Eye rest reminder', eye_hint: 'A soft light on the timer during focus, no sound. Look at something far away, then tap the timer.', eye_set: 'Eyes',
+      eye_every: 'Every', eye_count: 'Count 20 s after I tap', eye_cue: 'Look far away', eye_left: '{n} s', eye_tap: 'Done, turn off the reminder',
+      eye_on: 'Turn the reminder on', eye_off: 'Turn the reminder off',
     },
   });
-  ML.defaults(() => ({ eyes: { on: false }, learn: { kept: [] } }));
+  ML.defaults(() => ({ eyes: { on: false, every: 20, count: true }, learn: { kept: [] } }));
 
   const SRC = {
     dunlosky: ['Dunlosky et al., 2013', 'https://doi.org/10.1177/1529100612453266'],
@@ -281,30 +283,106 @@
   on('started', () => { if (S.tab === 'learn') render(); });
   on('lang', () => { if (S.tab === 'learn') render(); });
 
-  /* ---------- Eye rest line (E1): silent, under the dial, leaves on its own ---------- */
-  const EVERY = 20 * 60, STAY = 60000;
-  const line = document.createElement('div'); line.className = 'eye-line'; line.id = 'eye-line'; line.hidden = true;
-  document.querySelector('#sigil-card .ring-wrap').after(line);
-  let last = -1, shownAt = 0, hideT = 0;
-  function hideLine() { clearTimeout(hideT); line.hidden = true; shownAt = 0; line.innerHTML = ''; }
-  function showLine() {
-    line.innerHTML = `<label><input type="checkbox" id="eye-chk"><span>${esc(t('eye_line'))}</span></label>
-      <button type="button" class="icon-btn" data-eye="hide" aria-label="${esc(t('eye_hide'))}" title="${esc(t('eye_hide'))}">✕</button>`;
-    line.hidden = false; shownAt = Date.now();
+  /* ---------- Eye rest reminder (3.117, proposals/pause-yeux: A the halo, C in reduced motion) ----------
+     Every N minutes of focus (S.eyes.every: 15/20/30/45, default 20) a cold light breathes slowly round the dial
+     (html.eye-on); with reduced motion it stays still and the time takes the far colour instead. Tap the dial, the line
+     under it, the compact bar or the full screen (or Escape) to turn it off; with S.eyes.count the light first fades
+     over 20 s while the seconds run (html.eye-count). Never a sound or a window, nothing in the 20 s after a Lock in or a
+     resume, nothing in the last minute, gone on its own after 2 min. Off by default; no XP. The floating timer shows the
+     same state: the PiP gets it from renderFloat (ML.eyeState), the extension popup from localStorage 'mli-eye'. */
+  const COUNT = 20000, STAY = 120000, CALM = 20000, EYE_KEY = 'mli-eye', EVERY_OPTS = [15, 20, 30, 45];
+  const html = document.documentElement, wrapEl = () => document.querySelector('#sigil-card .ring-wrap');
+  const line = document.createElement('button'); line.type = 'button'; line.className = 'eye-line'; line.id = 'eye-line'; line.hidden = true;
+  wrapEl().after(line);
+  const halo = document.createElement('div'); halo.className = 'eye-halo'; halo.setAttribute('aria-hidden', 'true');
+  const cbarCue = document.createElement('span'); cbarCue.className = 'eye-c';
+  const cClock = $('c-clock'); if (cClock) cClock.after(cbarCue);
+  const deepCue = document.createElement('div'); deepCue.className = 'eye-deep'; deepCue.setAttribute('aria-hidden', 'true'); deepCue.innerHTML = '<span></span>';
+  if ($('deep')) $('deep').appendChild(deepCue);
+  const ey = { s: '', until: 0, exp: 0 }; // s: '' | 'on' | 'count'
+  let nextAt = 0, calmUntil = 0, wasRunning = false;
+  const every = () => 60 * (EVERY_OPTS.includes(+S.eyes.every) ? +S.eyes.every : 20);
+  const remNow = () => ML.remainingNow ? ML.remainingNow() : S.remaining;
+  const secsLeft = () => Math.max(0, Math.ceil((ey.until - Date.now()) / 1000));
+  function paint() {
+    line.hidden = !ey.s;
+    if (!ey.s) return;
+    const txt = ey.s === 'count' ? t('eye_cue') + ' · ' + t('eye_left', { n: secsLeft() }) : t('eye_cue');
+    if (line.textContent !== txt) { line.textContent = txt; deepCue.firstChild.textContent = txt; }
+    cbarCue.textContent = ey.s === 'count' ? t('eye_left', { n: secsLeft() }) : t('eye_cue');
+    line.setAttribute('aria-label', ey.s === 'on' ? t('eye_cue') + '. ' + t('eye_tap') : txt);
   }
-  line.addEventListener('change', e => { if (e.target.id === 'eye-chk' && e.target.checked) hideT = setTimeout(hideLine, 700); });
-  line.addEventListener('click', e => { if (e.target.closest('[data-eye="hide"]')) hideLine(); });
-  on('focus:start', () => { last = 0; hideLine(); });
+  function apply(fromOther) {
+    html.classList.toggle('eye-on', !!ey.s);
+    html.classList.toggle('eye-count', ey.s === 'count');
+    const w = wrapEl(); if (w && halo.parentNode !== w) w.appendChild(halo); // a world module may have rebuilt the dial
+    paint();
+    if (!fromOther) { try { if (ey.s) localStorage.setItem(EYE_KEY, JSON.stringify(ey)); else localStorage.removeItem(EYE_KEY); } catch (e) {} }
+  }
+  function show() { Object.assign(ey, { s: 'on', until: 0, exp: Date.now() + STAY }); apply(); }
+  // rem given: the reminder was seen (or let go), so the next one comes a full period later
+  function off(rem) { const was = ey.s; Object.assign(ey, { s: '', until: 0, exp: 0 }); if (rem != null) nextAt = (S.total - rem) + every(); if (was) apply(); }
+  function tap() {
+    if (ey.s !== 'on') return false;
+    if (S.eyes.count === false) off(remNow());
+    else { const end = Date.now() + COUNT; Object.assign(ey, { s: 'count', until: end, exp: end }); apply(); }
+    if (ML.renderTimer) ML.renderTimer(); // the floating timer follows at once
+    return true;
+  }
+  ML.eyeTap = tap;
+  ML.eyeState = () => ey.s ? { s: ey.s, left: ey.s === 'count' ? secsLeft() : 0 } : null;
+
+  const focusing = () => !!(S.eyes && S.eyes.on) && ML.running() && S.mode === 'focus';
+  on('focus:start', () => { nextAt = every(); calmUntil = Date.now() + CALM; wasRunning = true; off(); });
+  on('timer', () => { if (!focusing()) { wasRunning = false; off(); } });
   on('tick', rem => {
-    if (!(S.eyes && S.eyes.on) || !ML.running() || S.mode !== 'focus') { if (shownAt) hideLine(); return; }
-    const idx = Math.floor((S.total - rem) / EVERY);
-    if (last < 0 || idx < last) last = idx;
-    if (idx > last) { last = idx; if (rem > 60) showLine(); } // not just before the session ends: the break is close
-    if (shownAt && Date.now() - shownAt > STAY) hideLine();
+    if (!focusing()) { wasRunning = false; off(); return; }
+    const now = Date.now(), el = S.total - rem, ev = every();
+    if (!wasRunning) { wasRunning = true; calmUntil = now + CALM; } // a resume: give it 20 s too
+    if (!nextAt || nextAt > el + ev) nextAt = (Math.floor(el / ev) + 1) * ev; // after a reload, or a shorter period
+    if (ey.s === 'count') { if (now >= ey.until) off(rem); else paint(); return; }
+    if (ey.s === 'on') { if (now >= ey.exp) off(rem); return; }
+    if (el < nextAt) return;
+    if (rem <= 60) nextAt = el + ev; // the break is close: skip this one
+    else if (now >= calmUntil) show();
   });
+  on('lang', paint);
+  // another window of the app, or the extension popup, changed the reminder
+  addEventListener('storage', e => {
+    if (e.key !== EYE_KEY) return;
+    let v = null; try { v = e.newValue && JSON.parse(e.newValue); } catch (err) {}
+    if (v && v.s) { Object.assign(ey, { s: v.s, until: +v.until || 0, exp: +v.exp || 0 }); apply(true); }
+    else if (ey.s) { Object.assign(ey, { s: '', until: 0, exp: 0 }); nextAt = (S.total - remNow()) + every(); apply(true); }
+    if (ML.renderTimer) ML.renderTimer();
+  });
+  // A tap on the timer turns the reminder off instead of doing what the tap usually does
+  document.addEventListener('click', e => {
+    if (ey.s !== 'on') return;
+    const tg = e.target;
+    const hit = tg.closest('#eye-line, #sigil-card .ring-wrap, #cbar .cbar-main') ||
+      (tg.closest('#deep') && !tg.closest('button, a, input, textarea, select, label, [contenteditable="true"]'));
+    if (!hit) return;
+    e.preventDefault(); e.stopPropagation(); tap();
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (ey.s !== 'on' || e.key !== 'Escape' || ML.isTyping(e)) return;
+    if (document.querySelector('.overlay:not([hidden]):not(.deep)')) return; // Escape closes an open sheet first
+    e.preventDefault(); e.stopImmediatePropagation(); tap();
+  }, true);
+
   ML.settingsSection({
     order: 23, cat: 'timer',
-    render: () => `<h3>${esc(t('eye_set'))}</h3>${ML.ui.chk('set-eyes', t('eye_opt'), S.eyes.on)}<p class="hint">${esc(t('eye_hint'))}</p>`,
-    bind: r => { r.querySelector('#set-eyes').onchange = e => { S.eyes.on = e.target.checked; save(); if (S.tab === 'learn') render(); }; },
+    render: () => `<h3>${esc(t('eye_set'))}</h3>${ML.ui.sw('set-eyes', t('eye_opt'), S.eyes.on, t('eye_hint'))}
+      <div id="eye-more"${S.eyes.on ? '' : ' hidden'}>${ML.ui.seg('eye-every', t('eye_every'), EVERY_OPTS.map(m => [m, m + ' min']), every() / 60)}
+      ${ML.ui.sw('set-eye-count', t('eye_count'), S.eyes.count !== false)}</div>`,
+    bind: r => {
+      r.querySelector('#set-eyes').onchange = e => {
+        S.eyes.on = e.target.checked; save(); r.querySelector('#eye-more').hidden = !S.eyes.on;
+        if (!S.eyes.on) off(); if (S.tab === 'learn') render();
+      };
+      const segs = r.querySelectorAll('[data-segname="eye-every"] [data-seg]');
+      segs.forEach(b => { b.onclick = () => { S.eyes.every = +b.dataset.seg; nextAt = 0; save(); segs.forEach(x => x.setAttribute('aria-pressed', x === b)); }; });
+      r.querySelector('#set-eye-count').onchange = e => { S.eyes.count = e.target.checked; save(); };
+    },
   });
 })();
