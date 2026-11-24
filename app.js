@@ -596,12 +596,23 @@
      worlds keep their values, so switching back restores everything as it was. */
   // 3.105 (F3): a background (black, slate, white) and an accent among six. The old « green » palette reads as black
   // with the green accent; a save without an accent keeps the one its palette had (slate was blue).
-  const SOBER_PALS = ['black', 'slate', 'white'], SOBER_ACCS = ['green', 'blue', 'amber', 'coral', 'lilac', 'grey'];
-  ML.SOBER_PALS = SOBER_PALS; ML.SOBER_ACCS = SOBER_ACCS;
+  // 3.119: Graphite and Paper (free), Forest, Plum, Ink and Dusk (Premium: tinted text, own hairlines, a soft light,
+  // their own accent). Accent « own » = the palette's own colour (no data-sober-acc); picking a background resets to it.
+  const SOBER_PALS = ['black', 'slate', 'white', 'graphite', 'paper', 'forest', 'plum', 'ink', 'dusk'];
+  const SOBER_PREM = ['forest', 'plum', 'ink', 'dusk'], SOBER_LIGHT = ['white', 'paper', 'ink'];
+  const SOBER_ACCS = ['own', 'green', 'blue', 'amber', 'coral', 'lilac', 'grey'];
+  // [background, own accent] for the swatches
+  ML.SOBER_SW = { black: ['#0e0f10', '#4fb286'], slate: ['#12161c', '#8fb4e0'], white: ['#fafaf7', '#1f7a55'], graphite: ['#1a1917', '#e0b062'], paper: ['#f2ece0', '#9a4a26'],
+    forest: ['#0f1c17', '#cdb878'], plum: ['#1a1220', '#e59ab2'], ink: ['#f1ece1', '#b3372b'], dusk: ['#171b2e', '#f2a96b'] };
+  ML.SOBER_PALS = SOBER_PALS; ML.SOBER_ACCS = SOBER_ACCS; ML.SOBER_PREM = SOBER_PREM;
   ML.defaults(() => ({ sober: { on: false, pal: 'black', acc: 'green' } }));
   const soberOn = () => !!(S.sober && S.sober.on);
   ML.sober = soberOn;
-  ML.soberPal = () => (S.sober && SOBER_PALS.includes(S.sober.pal) ? S.sober.pal : 'black');
+  const premOk = () => !!(ML.isPremium && ML.isPremium());
+  ML.soberPalLocked = p => SOBER_PREM.includes(p) && !premOk();
+  // A Premium palette kept after Premium ends shows as White (Ink) or Black; the choice stays saved for when it comes back
+  ML.soberPal = () => { const p = S.sober && SOBER_PALS.includes(S.sober.pal) ? S.sober.pal : 'black'; return ML.soberPalLocked(p) ? (p === 'ink' ? 'white' : 'black') : p; };
+  ML.soberLight = () => SOBER_LIGHT.includes(ML.soberPal());
   ML.soberAcc = () => (S.sober && SOBER_ACCS.includes(S.sober.acc) ? S.sober.acc : S.sober && S.sober.pal === 'slate' ? 'blue' : 'green');
   // E2: while Plain is on the energies are a plain « Forme » (good / medium / low), still used to pick the next task
   ML.stringLayer('sober', {
@@ -629,7 +640,9 @@
   }
   ML.setSober = (onNow, pal, acc) => {
     const was = soberOn();
-    S.sober = { on: !!onNow, pal: SOBER_PALS.includes(pal) ? pal : ML.soberPal(), acc: SOBER_ACCS.includes(acc) ? acc : ML.soberAcc() }; save();
+    if (pal && ML.soberPalLocked(pal)) { ML.toast(t('pal_prem', { p: t('pal_' + pal) }), { key: 'soberpal' }); return; }
+    const newPal = SOBER_PALS.includes(pal) && pal !== (S.sober && S.sober.pal);
+    S.sober = { on: !!onNow, pal: SOBER_PALS.includes(pal) ? pal : (S.sober && S.sober.pal) || 'black', acc: SOBER_ACCS.includes(acc) ? acc : newPal ? 'own' : ML.soberAcc() }; save();
     syncLayer();
     if (was && !onNow) ML.setReducedMotion(ML.motionPref()); // puts html.reduce-motion back to what the device asks
     applyMods(); emit('sober'); emit('motion', ML.reducedMotion()); emit('modules', 'world');
@@ -1001,7 +1014,7 @@
     const a = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
     if (a && a !== miniAccent) { miniAccent = a; try { localStorage.setItem('mli-mini-accent', a); } catch (e) {} }
   }
-  new MutationObserver(() => { readAccent(); if (pipWin) renderTimer(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-light', 'data-mood', 'data-sober'] });
+  new MutationObserver(() => { readAccent(); if (pipWin) renderTimer(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-light', 'data-mood', 'data-sober', 'data-sober-acc'] });
   const resizePip = (w, h) => { try { if (pipWin) pipWin.resizeBy(Math.round(w - pipWin.innerWidth), Math.round(h - pipWin.innerHeight)); } catch (e) {} };
   function setMiniOpt(patch) {
     S.mini = Object.assign(miniOpts(), patch); save();
@@ -1241,17 +1254,32 @@
   ML.ui = { sel, chk, sw, seg };
 
   ML.addStrings({
-    fr: { look_h: 'Apparence', look_worlds: 'Mondes', look_sober: 'Sobre', look_sober_d: 'Sans Monde, sans jeu, sans animations. Tout revient tel quel si tu repasses sur Mondes.', look_pal: 'Couleurs', look_bg: 'Fond', look_acc: 'Accent', pal_black: 'Noir', pal_white: 'Blanc', pal_green: 'Vert', pal_slate: 'Ardoise', acc_green: 'Vert', acc_blue: 'Bleu', acc_amber: 'Ambre', acc_coral: 'Corail', acc_lilac: 'Lilas', acc_grey: 'Gris', mod_sober_off: 'Coupé par l’apparence Sobre.', qt_sober: 'Apparence Sobre', look_logo: 'Logo', logo_figure: 'Personnage', logo_letters: 'Lettres' },
-    en: { look_h: 'Look', look_worlds: 'Worlds', look_sober: 'Plain', look_sober_d: 'No World, no game, no animations. Everything comes back as it was when you return to Worlds.', look_pal: 'Colours', look_bg: 'Background', look_acc: 'Accent', pal_black: 'Black', pal_white: 'White', pal_green: 'Green', pal_slate: 'Slate', acc_green: 'Green', acc_blue: 'Blue', acc_amber: 'Amber', acc_coral: 'Coral', acc_lilac: 'Lilac', acc_grey: 'Grey', mod_sober_off: 'Off while the Plain look is on.', qt_sober: 'Plain look', look_logo: 'Logo', logo_figure: 'Character', logo_letters: 'Letters' },
+    fr: { look_h: 'Apparence', look_worlds: 'Mondes', look_sober: 'Sobre', look_sober_d: 'Sans Monde, sans jeu, sans animations. Tout revient tel quel si tu repasses sur Mondes.', look_pal: 'Couleurs', look_bg: 'Fond', look_acc: 'Accent', pal_black: 'Noir', pal_white: 'Blanc', pal_green: 'Vert', pal_slate: 'Ardoise', acc_green: 'Vert', acc_blue: 'Bleu', acc_amber: 'Ambre', acc_coral: 'Corail', acc_lilac: 'Lilas', acc_grey: 'Gris', mod_sober_off: 'Coupé par l’apparence Sobre.', look_logo: 'Logo', logo_figure: 'Personnage', logo_letters: 'Lettres' },
+    en: { look_h: 'Look', look_worlds: 'Worlds', look_sober: 'Plain', look_sober_d: 'No World, no game, no animations. Everything comes back as it was when you return to Worlds.', look_pal: 'Colours', look_bg: 'Background', look_acc: 'Accent', pal_black: 'Black', pal_white: 'White', pal_green: 'Green', pal_slate: 'Slate', acc_green: 'Green', acc_blue: 'Blue', acc_amber: 'Amber', acc_coral: 'Coral', acc_lilac: 'Lilac', acc_grey: 'Grey', mod_sober_off: 'Off while the Plain look is on.', look_logo: 'Logo', logo_figure: 'Character', logo_letters: 'Letters' },
   });
+  ML.addStrings({
+    en: { pal_graphite: 'Graphite', pal_paper: 'Paper', pal_forest: 'Forest', pal_plum: 'Plum', pal_ink: 'Ink', pal_dusk: 'Dusk', acc_own: 'Palette colour', pal_prem: '{p} comes with Premium.', look_world: 'World' },
+    fr: { pal_graphite: 'Graphite', pal_paper: 'Papier', pal_forest: 'Forêt', pal_plum: 'Prune', pal_ink: 'Encre', pal_dusk: 'Crépuscule', acc_own: 'Couleur de la palette', pal_prem: '{p} est avec Premium.', look_world: 'Monde' },
+  });
+  // 3.119: the swatches shared by Settings › Look and Quick tools. withWorld adds the current world first (leaves Plain).
+  const LOCK_SVG = '<svg class="lsw-lk" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  ML.lookSwatches = withWorld => {
+    const on = soberOn(), cur = ML.soberPal();
+    const world = withWorld && ML.worldArtNow ? `<button type="button" class="lsw lsw-world" data-look="0" aria-pressed="${!on}"><i>${ML.worldArtNow()}</i><span>${esc(t('look_world'))}</span></button>` : '';
+    return `<div class="lsw-grid" role="group" aria-label="${esc(t('look_bg'))}">${world}${SOBER_PALS.map(p => {
+      const [x, y] = ML.SOBER_SW[p], lk = ML.soberPalLocked(p), name = t('pal_' + p);
+      return `<button type="button" class="lsw ${lk ? 'locked' : ''}" data-pal="${p}" aria-pressed="${on && cur === p}" aria-label="${esc(name + (SOBER_PREM.includes(p) ? ' · Premium' : ''))}"><i style="--x:${x};--y:${y}">${SOBER_PREM.includes(p) && lk ? LOCK_SVG : ''}</i><span>${esc(name)}</span></button>`;
+    }).join('')}</div>`;
+  };
+  ML.lookAccents = () => `<div class="look-accs" role="group" aria-label="${esc(t('look_acc'))}">${SOBER_ACCS.map(a => `<button type="button" class="look-acc acc-${a}" data-acc="${a}" aria-pressed="${ML.soberAcc() === a}" aria-label="${esc(t('acc_' + a))}" title="${esc(t('acc_' + a))}"${a === 'own' ? ` style="--c:${ML.SOBER_SW[ML.soberPal()][1]}"` : ''}></button>`).join('')}</div>`;
   ML.settingsSection({
     order: 1, cat: 'look',
     render: () => `<h3>${esc(t('look_h'))}</h3>
       <div class="seg-toggle look-seg" role="group" aria-label="${esc(t('look_h'))}">${[false, true].map(v => `<button type="button" data-look="${v ? 1 : 0}" aria-pressed="${soberOn() === v}">${esc(t(v ? 'look_sober' : 'look_worlds'))}</button>`).join('')}</div>
       <p class="hint">${esc(t('look_sober_d'))}</p>
       <p class="label">${esc(t('look_logo'))}</p><div class="seg-toggle look-seg" role="group" aria-label="${esc(t('look_logo'))}">${['figure', 'letters'].map(v => `<button type="button" data-logo="${v}" aria-pressed="${logoStyle() === v}">${esc(t('logo_' + v))}</button>`).join('')}</div>
-      ${soberOn() ? `<p class="label">${esc(t('look_bg'))}</p><div class="look-pals" role="group" aria-label="${esc(t('look_bg'))}">${SOBER_PALS.map(p => `<button type="button" class="look-pal" data-pal="${p}" aria-pressed="${ML.soberPal() === p}"><i class="look-sw look-${p}"></i>${esc(t('pal_' + p))}</button>`).join('')}</div>
-      <p class="label">${esc(t('look_acc'))}</p><div class="look-accs" role="group" aria-label="${esc(t('look_acc'))}">${SOBER_ACCS.map(a => `<button type="button" class="look-acc acc-${a}" data-acc="${a}" aria-pressed="${ML.soberAcc() === a}" aria-label="${esc(t('acc_' + a))}" title="${esc(t('acc_' + a))}"></button>`).join('')}</div>` : ''}`,
+      ${soberOn() ? `<p class="label">${esc(t('look_bg'))}</p>${ML.lookSwatches(false)}
+      <p class="label">${esc(t('look_acc'))}</p>${ML.lookAccents()}` : ''}`,
     bind: root => {
       root.querySelectorAll('[data-look]').forEach(b => { b.onclick = () => { ML.setSober(b.dataset.look === '1'); renderSettings(); }; });
       root.querySelectorAll('[data-pal]').forEach(b => { b.onclick = () => { ML.setSober(true, b.dataset.pal); renderSettings(); }; });

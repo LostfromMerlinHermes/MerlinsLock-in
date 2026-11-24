@@ -27,6 +27,7 @@
   const art = key => { const d = TILES[key] || TILES.sorcerer; return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" fill="${d[0]}"/>${d[1]}</svg>`; };
   ML.worldArt = art;
   const keyOfNow = m => { const w = ML.worldNow(m); return w.light ? { sanctuary: 'aube', observatory: 'atelier', netrunner: 'tokyo', arcade: 'cartouche' }[w.th] : w.th; };
+  ML.worldArtNow = () => art(keyOfNow(S.mood)); // 3.119: the World swatch of Quick tools and Settings › Look
 
   // The three tiles of an energy; `sel` is the chosen w ('day' | 'night' | 'light'). attr names the click data attribute.
   // With "follow the hour" the world on screen can be another one than the chosen tile (the night one after 21:00): it gets a "Now" tag.
