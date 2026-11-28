@@ -281,7 +281,7 @@
     // a signed-in device with nothing local yet waits for its first sync: the account may already have data
     if (!S.onboarded && !used() && ML.auth && ML.auth.user) await Promise.race([ML.auth.syncNow(true), new Promise(r => setTimeout(r, 5000))]).catch(() => {});
     if (!S.onboarded && used()) { S.onboarded = true; save(); }
-    if (!S.onboarded) open({ onboard: true });
+    if (!S.onboarded) { if (ML.intro) ML.intro.open(); else open({ onboard: true }); } // first launch v2 lives in intro.js (3.122)
     else if (S.moodDay !== today()) open();
   }, 0));
 })();

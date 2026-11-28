@@ -361,7 +361,9 @@
   function showAuth(first) {
     return new Promise(resolve => {
       const el = overlay();
+      el.classList.add('ml-plum'); // 3.122: the sign-in screen has the intro's own palette, whatever the world
       let mode = 'login';
+      try { if (sessionStorage.getItem('mli-auth-mode') === 'signup') mode = 'signup'; sessionStorage.removeItem('mli-auth-mode'); } catch (e) {}
       // extra: 'signup' after a refused sign-in, a link to create the account with the same email (people tried "Sign in"
       // to sign up); 'resend' when the address still needs confirming, a button to send the confirmation email again
       const draw = (msg, isErr, extra) => {
@@ -500,6 +502,13 @@
       if (user) { useSession(sess, remember); return 'user'; }
     }
     try { if (localStorage.getItem(GUEST_FLAG) === '1') return 'guest'; } catch (e) {}
+    // 3.122: a device that never ran the app starts without an account; the welcome (intro.js) offers « I have an
+    // account », which drops the guest flag and reloads here with sessionStorage 'mli-auth-mode'. A device that signed
+    // out (mli-current-key is set) still gets the sign-in screen.
+    try {
+      const fresh = !['merlins-lockin-v2', 'merlins-lockin-v1', 'mli-current-key', SESS].some(k => localStorage.getItem(k) !== null) && !sessionStorage.getItem('mli-auth-mode');
+      if (fresh) { localStorage.setItem(GUEST_FLAG, '1'); return 'guest'; }
+    } catch (e) {}
     return await showAuth();
   }
   async function afterLoad() { if (user) { if (ML.loadState && ML.loadState() === 'corrupt') freshLocal = true; await syncNow(true); } }
