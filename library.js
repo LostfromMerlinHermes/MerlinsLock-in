@@ -718,6 +718,10 @@
       f.appendChild(layer);
       const { lib } = await pdfLib();
       await lib.renderTextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport: vp, textDivs: [] }).promise;
+      // 3.120: dragging a selection past a line into the gaps used to select the whole page. pdf.js's own viewer adds this
+      // end-of-content sentinel that covers the layer while the mouse is down, so the selection ends where the pointer is.
+      const end = document.createElement('div'); end.className = 'endOfContent'; layer.appendChild(end);
+      layer.addEventListener('mousedown', () => { end.classList.add('active'); addEventListener('mouseup', () => end.classList.remove('active'), { once: true }); });
       paintMarks(f);
     } catch (e) { /* a cancelled paint, or a damaged page */ }
   }

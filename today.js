@@ -181,7 +181,7 @@
         ${shown('energy') && forme ? forme : ''}
         <button type="button" class="linkish td-edit" data-go="tdedit">${esc(t('td_edit'))}</button>`;
     } else {
-      const ext = extras.filter(k => k === 'coming' || k === 'notes' || (k === 'energy' && forme)); // quests live in the Plan and the energy in the left zone on a computer
+      const ext = extras.filter(k => k === 'coming' || k === 'notes' || false); // quests live in the Plan and the energy in the left zone on a computer (3.120: the Plain look no longer repeats it here)
       const sideHtml = ext.map(k => wrap(k, side[k], ext)).join('');
       body = `${editing ? `<div class="td-edbar"><b>${esc(t('td_edit_h'))}</b><span>${esc(t('td_edit_d'))}</span><label class="td-ed-size"><span>${esc(t('td_size'))}</span><select data-psize>${['big', 'normal'].map(v => `<option value="${v}" ${P.size === v ? 'selected' : ''}>${esc(t('td_size_' + v))}</option>`).join('')}</select></label><button type="button" class="primary small" data-go="tdedit">${esc(t('td_edit_ok'))}</button></div>` : ''}
         <div class="td-cols"><div class="td-main">${mains.map(k => wrap(k, blocks[k], mains)).join('')}</div>${sideHtml.trim() ? `<div class="td-side">${sideHtml}</div>` : ''}</div>

@@ -78,6 +78,11 @@
       el.dataset.p = Math.round(p * 100);
       el.setAttribute('aria-label', t('hood_label', { p: Math.round(p * 100) }));
     });
+    // The drawn name (3.118): the o of Lock is a ring that fills with the focus session, a plain o at rest
+    document.querySelectorAll('.ml-o').forEach(o => {
+      o.classList.toggle('on', show);
+      if (moved || !o.dataset.p) { o.dataset.p = '1'; o.querySelector('.ar').setAttribute('stroke-dasharray', (p * 100).toFixed(1) + ' 100'); }
+    });
   }
   function live(el) {
     el.classList.add('hood'); el.setAttribute('role', 'img');
@@ -111,7 +116,9 @@
   live(B); B.removeAttribute('role');
   // Logo in letters (3.106, Settings › Look, S.logo = 'letters' → html.logo-letters): the same button, menu and drag,
   // drawn as « MerlinsLockIN » with a line under it that fills with the session
-  B.insertAdjacentHTML('beforeend', '<span class="hood-ml" aria-hidden="true"><b>Merlins<em>LockIN</em></b><i></i></span>');
+  // 3.118 (proposals/nom-logo, A1 + B): the same drawn name as the header, the o of Lock is the session ring
+  const nameH1 = document.querySelector('.brand-text h1.ml-name');
+  B.insertAdjacentHTML('beforeend', '<span class="hood-ml" aria-hidden="true"><b class="ml-name">' + (nameH1 ? nameH1.innerHTML : 'Merlins<em>LockIN</em>') + '</b><i></i></span>');
   const label = () => B.setAttribute('aria-label', t('hood_btn') + (B.dataset.p && B.classList.contains('on') ? ' · ' + t('hood_label', { p: B.dataset.p }) : ''));
   document.documentElement.classList.add('hood-icon');
 

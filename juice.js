@@ -36,8 +36,9 @@
     return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: W / 2, y: H / 3 };
   }
   const rnd = (a, b) => a + Math.random() * (b - a);
+  const plain = () => !!(ML.sober && ML.sober()); // Plain look (3.120): no coins, no « +XP », no sparks
   function burst(style) {
-    if (still) return;
+    if (still || plain()) return;
     const { x, y } = origin(), a = css('--accent') || '#a678ff', b = css('--accent-2') || '#3ee8e0';
     const add = (n, fn) => { for (let i = 0; i < n; i++) parts.push(Object.assign({ x, y, life: 0, rot: 0, vr: 0 }, fn(i))); };
     const radial = (sp) => { const ang = Math.random() * Math.PI * 2, s = rnd(sp[0], sp[1]); return { vx: Math.cos(ang) * s, vy: Math.sin(ang) * s }; };
@@ -124,11 +125,12 @@
   // Washi (ink drop) and Codex (the tower bell) mark the session's end in their own scene instead of the theme burst
   const sceneEnds = () => (ML.washiOn && ML.washiOn()) || (ML.codexOn && ML.codexOn());
   on('session', s => { if (!(sceneEnds() && burstStyle() === theme())) burst(burstStyle()); ML.sfx && ML.sfx('session'); });
-  on('task:done', () => { if (!still) { const o = origin(); parts.push(...Array.from({ length: 14 }, () => ({ kind: 'spark', x: o.x, y: o.y, vx: rnd(-3, 3), vy: rnd(-4, 1), size: 2, color: css('--good'), max: 40, life: 0, drag: 0.95, g: 0.1 }))); if (!raf) raf = requestAnimationFrame(step); } });
+  on('task:done', () => { if (!still && !plain()) { const o = origin(); parts.push(...Array.from({ length: 14 }, () => ({ kind: 'spark', x: o.x, y: o.y, vx: rnd(-3, 3), vy: rnd(-4, 1), size: 2, color: css('--good'), max: 40, life: 0, drag: 0.95, g: 0.1 }))); if (!raf) raf = requestAnimationFrame(step); } });
 
   /* ---------- Floating "+XP" / "+gold" ---------- */
   let floatQueue = 0;
   function floater(text, cls) {
+    if (plain()) return;
     const { x, y } = origin();
     const el = document.createElement('div');
     el.className = 'floater ' + (cls || ''); el.dataset.at = Date.now(); // a task's "+XP" is recoloured right after (rarity)
@@ -257,6 +259,7 @@
       f.style.color = `var(--r-${rar})`;
       if (li) { const b = li.getBoundingClientRect(); if (b.width) { f.style.left = (b.left + b.width / 2) + 'px'; f.style.top = (b.top + 6) + 'px'; } }
     }
+    if (plain()) return;
     if (rar === 'legendary' && li && !still) {
       const b = li.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + Math.min(b.height, 120) / 2, c = css('--r-legendary') || '#ffc247';
       parts.push(...Array.from({ length: 34 }, () => Object.assign((() => { const ang = Math.random() * 6.283, s = rnd(1, 3.2); return { vx: Math.cos(ang) * s, vy: Math.sin(ang) * s * 0.6 }; })(),

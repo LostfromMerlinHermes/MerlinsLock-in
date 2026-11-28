@@ -349,11 +349,13 @@
       if (ML.sfx) ML.sfx('sub');
       emit('sub:done', { task, sub });
       if (!task.done && task.subs.every(s => s.done)) { completeTask(task); toast(t('subs_all_done')); }
-    } else if (task.done) task.done = false;
+    } else if (task.done) reopenTask(task);
     save();
   }
   ML.setSubDone = setSubDone;
   function completeTask(task) {
+    // 3.120: ticking a repeating task moves its date to its next day (it used to keep the old date and read « Late »)
+    if (task.repeat) { task.dueBefore = task.due || ''; const nx = ML.nextRepeat(task, ML.addDays(today(), 1)); if (nx) task.due = nx; }
     task.done = true; task.doneAt = Date.now();
     (task.subs || []).forEach(s => { s.done = true; });
     if (!task.xpGiven && !task.sample) {
@@ -366,6 +368,12 @@
     emit('task:done', task);
   }
   ML.completeTask = completeTask;
+  // Unticking a repeating task gives its date back
+  function reopenTask(task) {
+    if (task.repeat && task.dueBefore !== undefined) { if (task.dueBefore) task.due = task.dueBefore; else delete task.due; }
+    delete task.dueBefore; task.done = false;
+  }
+  ML.reopenTask = reopenTask;
 
   $('tasks').addEventListener('click', e => {
     const btn = e.target.closest('[data-act]');
@@ -380,7 +388,7 @@
     const li = btn.closest('.task'); if (!li) return;
     const id = li.dataset.id, task = S.tasks.find(x => x.id === id);
     if (!task) return;
-    if (act === 'toggle') { if (task.done) { task.done = false; } else completeTask(task); }
+    if (act === 'toggle') { if (task.done) reopenTask(task); else completeTask(task); }
     if (act === 'del') {
       let gone = false;
       const del = () => { if (gone) return; gone = true; S.tasks = S.tasks.filter(x => x.id !== id); if (S.activeId === id) S.activeId = null; emit('task:deleted', id); save(); renderAll(); };
@@ -420,7 +428,7 @@
     const task = S.tasks.find(x => x.id === f.closest('.task').dataset.id), inp = f.querySelector('input');
     const text = inp.value.trim(); if (!task || !text) return;
     (task.subs || (task.subs = [])).push({ id: uid(), text, done: false });
-    if (task.done) task.done = false;
+    if (task.done) reopenTask(task);
     expanded.add(task.id); save(); renderTasks();
     const again = $('tasks').querySelector(`.task[data-id="${task.id}"] .sub-add input`); if (again) again.focus();
   }, true);
@@ -514,16 +522,28 @@
   // 3.111 (C3): priority is Important or not; old « Basse » tasks become normal (plan.js groups a synced-back « low » with the normal ones)
   const twoPri = () => (S.tasks || []).forEach(x => { if (x.pri === 'low') x.pri = 'med'; });
   on('started', twoPri);
+  // first day from `from` (inclusive) the task repeats on, within two weeks
+  ML.nextRepeat = (task, from) => { for (let i = 0; i < 14; i++) { const d = ML.addDays(from, i); if (repeatsOn(task, d)) return d; } return null; };
   function resetRepeating() {
     const td = today();
     S.tasks.forEach(task => {
-      if (!task.repeat || !task.done || !task.doneAt) return;
-      const doneDay = dayKey(new Date(task.doneAt));
-      if (doneDay >= td) return;
-      const back = repeatsOn(task, td) || (task.repeat === 'weekly' && doneDay <= ML.addDays(td, -7));
-      if (back) { task.done = false; task.xpGiven = false; task.spent = 0; (task.subs || []).forEach(s => s.done = false); }
+      if (!task.repeat) return;
+      const stale = !!task.due && task.due < td;
+      if (task.done && task.doneAt) {
+        const doneDay = dayKey(new Date(task.doneAt));
+        if (doneDay < td) {
+          const back = repeatsOn(task, td) || stale || (task.repeat === 'weekly' && doneDay <= ML.addDays(td, -7));
+          if (back) { task.done = false; task.xpGiven = false; task.spent = 0; delete task.dueBefore; (task.subs || []).forEach(s => s.done = false); }
+        }
+      }
+      // 3.120 migration: a repeating task stuck on an old date (« Late ») moves to its next day, nothing else changes
+      if (task.due && task.due < td) {
+        if (!task.done) { const nx = ML.nextRepeat(task, td); if (nx) task.due = nx; }
+        else { const nx = ML.nextRepeat(task, ML.addDays(td, 1)); if (nx) task.due = nx; }
+      }
     });
   }
+  ML.fixRepeating = resetRepeating;
 
   /* ---------- Parking lot ---------- */
   $('park-form').addEventListener('submit', e => {
@@ -889,6 +909,25 @@
   }
   ML.renderTimer = renderTimer;
 
+  // Screen Wake Lock (3.120): the screen stays on while a focus session runs; released on pause, break and end,
+  // asked again when the tab becomes visible (the browser drops the lock when it is hidden)
+  let wakeAsking = false;
+  function wakeSync() {
+    const want = !!(S.endAt && S.mode === 'focus' && document.visibilityState !== 'hidden');
+    try {
+      if (!want) { if (wakeLock) { const l = wakeLock; wakeLock = null; l.release().catch(() => {}); } return; }
+      if (wakeLock || wakeAsking || !navigator.wakeLock) return;
+      wakeAsking = true;
+      navigator.wakeLock.request('screen').then(l => {
+        wakeAsking = false;
+        if (!(S.endAt && S.mode === 'focus')) { l.release().catch(() => {}); return; }
+        wakeLock = l; l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+      }).catch(() => { wakeAsking = false; });
+    } catch (e) { wakeAsking = false; }
+  }
+  ML.wakeSync = wakeSync;
+  document.addEventListener('visibilitychange', wakeSync);
+
   function start() {
     if (S.remaining <= 0) S.remaining = S.total;
     const fresh = S.remaining >= S.total;
@@ -898,15 +937,14 @@
     if (S.autoCompact && innerWidth < 900 && !document.documentElement.classList.contains('mnav-on') && S.mode === 'focus' && !S.compact) { S.compact = true; autoCompacted = true; }
     save(); loop(); bgSchedule();
     if (S.mode === 'focus' && S.block.on && (!ML.blockInSession || ML.blockInSession())) bgSend({ type: 'block', on: true, domains: S.block.domains });
-    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; }).catch(() => {}); } catch (e) {}
+    wakeSync();
     emit('timer');
     if (fresh && S.mode === 'focus') emit('focus:start', { taskId: S.activeId, endAt: S.endAt, mins: Math.round(S.total / 60) }); // extras.js: task links, away message
   }
   function stop(keepAlarm = false) {
     if (running()) S.remaining = Math.max(0, remainingNow());
     S.endAt = null; clearInterval(tick); tick = null;
-    try { if (wakeLock) wakeLock.release(); } catch (e) {}
-    wakeLock = null;
+    wakeSync();
     if (!keepAlarm) bgSend({ type: 'clear' });
     bgSend({ type: 'block', on: false });
     if (autoCompacted) { S.compact = false; autoCompacted = false; }
@@ -1471,10 +1509,11 @@
   }
 
   ML.startApp = () => {
+    resetRepeating();
     dayCheck();
     setTab(S.tab);
     renderAll();
-    if (running()) { if (remainingNow() <= 0) complete(); else loop(); }
+    if (running()) { if (remainingNow() <= 0) complete(); else { loop(); wakeSync(); } }
     // at launch, energy.js asks the day's energy (or runs the first-launch flow) once the app has started
     setInterval(() => { if (dayCheck()) { renderAll(); if (S.moodDay !== today()) showCheckin(); } emit('minute'); }, 30000);
   };
