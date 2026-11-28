@@ -31,9 +31,11 @@
   // 3.124 (proposals/today-v2, A « le cap »): suggestions with a reason, « Close the day », the day line
   ML.addStrings({
     fr: { td_w_late1: '1 jour de retard', td_w_late: '{n} jours de retard', td_w_due: 'Pour aujourd’hui', td_w_pin: 'Épinglée pour aujourd’hui', td_w_soon: 'Pour demain', td_w_morn: 'longue, mieux ce matin', td_w_eve: 'courte, tient ce soir', td_w_fit: 'tient avant {name}', td_w_slice: '{m} maintenant', td_w_quick: 'Rapide', td_w_next: 'Suivante dans ta liste', td_w_now: 'Placée maintenant', td_free: '{d} de libre avant {name}', td_or: 'Ou',
-      td_dn: '{n} faites', td_dn_one: '1 faite', td_cl_h: 'Clore la journée', td_cl_focus: 'de focus', td_cl_goal: 'de focus · objectif {g}', td_cl_of: '{a} sur {b}', td_cl_done: 'faites', td_clm: 'Passer {n} à demain', td_clm_one: 'Passer 1 à demain', td_cl_hint: 'Décoche une tâche pour la laisser où elle est', td_cl_not: 'Pas maintenant', td_cl_closed: 'Journée close', td_clmv: '{n} passées à demain', td_clmv_one: '1 passée à demain', td_cl_undo: 'Annuler', td_cards: '{n} cartes à revoir', td_cards_one: '1 carte à revoir', tdp_thread: 'Fil de la journée' },
+      td_dn: '{n} faites', td_dn_one: '1 faite', td_cl_h: 'Clore la journée', td_cl_focus: 'de focus', td_cl_goal: 'de focus · objectif {g}', td_cl_of: '{a} sur {b}', td_cl_done: 'faites', td_clm: 'Passer {n} à demain', td_clm_one: 'Passer 1 à demain', td_cl_hint: 'Décoche une tâche pour la laisser où elle est', td_cl_not: 'Pas maintenant', td_cl_closed: 'Journée close', td_clmv: '{n} passées à demain', td_clmv_one: '1 passée à demain', td_cl_undo: 'Annuler', td_cards: '{n} cartes à revoir', td_cards_one: '1 carte à revoir', tdp_thread: 'Fil de la journée',
+      td_dl_h: 'Échéances', td_dl_sub: '14 prochains jours', td_dl_of: '{p} placées sur {e}', td_dl_none: 'rien de placé', td_dl_all: 'tout est placé', td_dl_more: '+{n} dans Plan', tdp_deadlines: 'Échéances' },
     en: { td_w_late1: '1 day late', td_w_late: '{n} days late', td_w_due: 'Due today', td_w_pin: 'Pinned for today', td_w_soon: 'Due tomorrow', td_w_morn: 'long, best this morning', td_w_eve: 'short, fits tonight', td_w_fit: 'fits before {name}', td_w_slice: '{m} of it now', td_w_quick: 'Quick', td_w_next: 'Next in your list', td_w_now: 'Placed now', td_free: '{d} free before {name}', td_or: 'Or',
-      td_dn: '{n} done', td_dn_one: '1 done', td_cl_h: 'Close the day', td_cl_focus: 'focus', td_cl_goal: 'focus · goal {g}', td_cl_of: '{a} of {b}', td_cl_done: 'done', td_clm: 'Move {n} to tomorrow', td_clm_one: 'Move 1 to tomorrow', td_cl_hint: 'Untick one to leave it where it is', td_cl_not: 'Not now', td_cl_closed: 'Day closed', td_clmv: '{n} moved to tomorrow', td_clmv_one: '1 moved to tomorrow', td_cl_undo: 'Undo', td_cards: '{n} cards due', td_cards_one: '1 card due', tdp_thread: 'Day line' },
+      td_dn: '{n} done', td_dn_one: '1 done', td_cl_h: 'Close the day', td_cl_focus: 'focus', td_cl_goal: 'focus · goal {g}', td_cl_of: '{a} of {b}', td_cl_done: 'done', td_clm: 'Move {n} to tomorrow', td_clm_one: 'Move 1 to tomorrow', td_cl_hint: 'Untick one to leave it where it is', td_cl_not: 'Not now', td_cl_closed: 'Day closed', td_clmv: '{n} moved to tomorrow', td_clmv_one: '1 moved to tomorrow', td_cl_undo: 'Undo', td_cards: '{n} cards due', td_cards_one: '1 card due', tdp_thread: 'Day line',
+      td_dl_h: 'Deadlines', td_dl_sub: 'next 14 days', td_dl_of: '{p} of {e} placed', td_dl_none: 'nothing placed', td_dl_all: 'all placed', td_dl_more: '+{n} in Plan', tdp_deadlines: 'Deadlines' },
   });
   ML.defaults(() => ({ sessMode: true }));
 
@@ -172,6 +174,34 @@
     for (let hh = h0; hh <= Math.max(h0 + 2, h1); hh++) if (hh === h0 || hh === h1 || (hh % 4 === 0 && hh - h0 >= 2 && h1 - hh >= 2)) hrs.push(hh);
     return `<div class="td-thread" aria-hidden="true"><span class="tt-base"></span>${segs.join('')}${now >= a && now <= z ? `<b class="tt-now" style="left:${pos(now).toFixed(2)}%"></b>` : ''}${hrs.map((hh, i) => `<span class="tt-h${i ? i === hrs.length - 1 ? ' tt-hz' : '' : ' tt-ha'}" style="left:${pos(hh * 60).toFixed(2)}%">${hh}</span>`).join('')}</div>`;
   }
+  // Deadlines (3.126, D « la règle » of proposals/today-v2): the next 14 days as a vertical ruler, today on top, each task
+  // with a date on that span a flag at the height of its day (pushed down when two are close, a thin line back to the
+  // day). The flag carries the Plan's gauge (time placed in blocks up to the day against the estimate). Sober on purpose:
+  // the world's panel and accent, no paper, so it does not compete with the sticky notes above.
+  function deadlines() {
+    const td = today(), lim = ML.addDays(td, 14);
+    return S.tasks.filter(x => !x.done && !x.sample && !x.repeat && x.due && x.due > td && x.due <= lim).sort((a, b) => a.due.localeCompare(b.due));
+  }
+  function deadlinesHtml() {
+    const list = deadlines(); if (!list.length) return '';
+    const PX = 16, FH = 42, GAP = 6, TOP = 8, AX = 30, FX = 46, td = today();
+    let prevC = -1e3; const flags = [], lines = [];
+    list.slice(0, 4).forEach(x => {
+      const d = daysTo(x.due), dy = TOP + d * PX, c = Math.max(dy, prevC + FH + GAP, TOP + FH / 2 - 4); prevC = c;
+      const est = x.mins || 30, planned = (S.blocks || []).filter(b => b.taskId === x.id && b.date >= td && b.date <= x.due).reduce((a, b) => a + b.mins, 0);
+      const ok = planned >= est, soon = d <= 3 && !ok;
+      const date = ML.parseDay(x.due).toLocaleDateString(ML.locale(), { weekday: 'short', day: 'numeric' });
+      const sub = ok ? t('td_dl_all') : planned ? t('td_dl_of', { p: fmtMins(planned), e: fmtMins(est) }) : t('td_dl_none');
+      flags.push(`<button type="button" class="dl-f${soon ? ' soon' : ''}${ok ? ' ok' : ''}" data-tedit="${x.id}" style="top:${(c - FH / 2).toFixed(1)}px"><b>${esc(ML.titleOf(x))}</b><small>${esc(date + ' · ' + sub)}</small><i class="dl-g" style="width:${Math.round(Math.min(1, planned / est) * 100)}%"></i></button>`);
+      lines.push(`<line x1="${AX}" y1="${dy}" x2="${FX}" y2="${c.toFixed(1)}"/><circle cx="${AX}" cy="${dy}" r="2.5"/>`);
+    });
+    const H = Math.max(TOP + 14 * PX, prevC + FH / 2) + 6, marks = [];
+    for (let i = 0; i <= 14; i++) {
+      const k = ML.addDays(td, i), y = TOP + i * PX, wk = ML.parseDay(k).getDay() === 1;
+      marks.push(`<span class="dl-tk${wk ? ' wk' : ''}" style="top:${y}px"></span>${i === 0 || wk ? `<span class="dl-dn" style="top:${y}px">${ML.parseDay(k).getDate()}</span>` : ''}`);
+    }
+    return `<h2 class="td-h">${esc(t('td_dl_h'))} <small>${esc(t('td_dl_sub'))}</small></h2><div class="td-dl" style="height:${Math.ceil(H)}px"><span class="dl-ax" style="top:${TOP}px;height:${14 * PX}px"></span>${marks.join('')}<span class="dl-now" style="top:${TOP - 1}px"></span><svg aria-hidden="true">${lines.join('')}</svg>${flags.join('')}</div>${list.length > 4 ? `<button type="button" class="linkish td-faint" data-go="plan">${esc(t('td_dl_more', { n: list.length - 4 }))}</button>` : ''}`;
+  }
   const cardsLine = () => { const n = isPrem() ? cardsDue() : 0; return n ? `<button type="button" class="linkish td-faint" data-go="review">${esc(ML.tn('td_cards', n))}</button>` : ''; };
   function comingHtml() {
     const rows = [], x = nextExam(), inbox = (S.parked || []).length;
@@ -184,7 +214,7 @@
   // 3.114 (proposals/today-plan, T1 + T3): a status line, the next task in a large card, the day, then the rest. On a
   // phone the rest (coming up, quests, sticky notes, energy) is one row of chips that unfold; on a computer it sits in
   // a column on the right. Each part can be hidden or moved (S.tdParts); the next task always stays.
-  const MAIN = ['status', 'thread', 'next', 'day', 'untimed'], EXTRA = ['notes', 'coming', 'quests', 'energy'];
+  const MAIN = ['status', 'thread', 'next', 'day', 'untimed'], EXTRA = ['notes', 'deadlines', 'coming', 'quests', 'energy'];
   ML.defaults(() => ({ tdParts: { order: MAIN.concat(EXTRA), hide: { thread: true }, size: 'big' } }));
   function parts() {
     const p = S.tdParts && typeof S.tdParts === 'object' ? S.tdParts : (S.tdParts = {});
@@ -192,6 +222,7 @@
     if (!p.hide || typeof p.hide !== 'object') p.hide = {};
     p.order = p.order.filter(k => MAIN.includes(k) || EXTRA.includes(k));
     if (p.order.length && !p.order.includes('thread')) { p.order.splice(p.order.indexOf('status') + 1, 0, 'thread'); p.hide.thread = true; } // 3.124: new part, off until asked for
+    if (p.order.length && !p.order.includes('deadlines')) p.order.splice(p.order.indexOf('notes') + 1, 0, 'deadlines'); // 3.126: under the sticky notes
     MAIN.concat(EXTRA).forEach(k => { if (!p.order.includes(k)) p.order.push(k); });
     if (p.size !== 'normal') p.size = 'big';
     return p;
@@ -259,6 +290,7 @@
       coming: (coming ? `<h2 class="td-h">${esc(t('td_coming'))}</h2><div class="td-list">${coming}</div>` : '') + cardsLine(),
       quests: '<div id="today-quests"></div>',
       notes: `<h2 class="td-h">${esc(t('td_notes_c'))}</h2><div id="today-postits"></div>`,
+      deadlines: deadlinesHtml(),
       energy: forme,
     };
     const wrap = (k, html, all) => {
@@ -271,13 +303,14 @@
     if (phone) {
       const chips = chipsHtml();
       body = `${mains.map(k => shown(k) ? blocks[k] : '').join('')}
+        ${shown('deadlines') ? side.deadlines : ''}
         ${chips ? `<div class="td-chips">${chips}</div>` : ''}${shown('coming') ? cardsLine() : ''}
         ${shown('quests') ? `<div id="today-quests"${S.tdQuests ? '' : ' hidden'}></div>` : ''}
         ${shown('notes') ? `<div id="today-postits"${S.tdNotes ? '' : ' hidden'}></div>` : ''}
         ${shown('energy') && forme ? forme : ''}
         <button type="button" class="linkish td-edit" data-go="tdedit">${esc(t('td_edit'))}</button>`;
     } else {
-      const ext = extras.filter(k => k === 'coming' || k === 'notes' || false); // quests live in the Plan and the energy in the left zone on a computer (3.120: the Plain look no longer repeats it here)
+      const ext = extras.filter(k => k === 'coming' || k === 'notes' || k === 'deadlines'); // quests live in the Plan and the energy in the left zone on a computer (3.120: the Plain look no longer repeats it here)
       const sideHtml = ext.map(k => wrap(k, side[k], ext)).join('');
       body = `${editing ? `<div class="td-edbar"><b>${esc(t('td_edit_h'))}</b><span>${esc(t('td_edit_d'))}</span><label class="td-ed-size"><span>${esc(t('td_size'))}</span><select data-psize>${['big', 'normal'].map(v => `<option value="${v}" ${P.size === v ? 'selected' : ''}>${esc(t('td_size_' + v))}</option>`).join('')}</select></label><button type="button" class="primary small" data-go="tdedit">${esc(t('td_edit_ok'))}</button></div>` : ''}
         <div class="td-cols"><div class="td-main">${mains.map(k => wrap(k, blocks[k], mains)).join('')}</div>${sideHtml.trim() ? `<div class="td-side">${sideHtml}</div>` : ''}</div>

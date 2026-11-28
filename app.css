@@ -6210,6 +6210,25 @@ span.td-dt { line-height: 40px; }
 .td-thread .tt-h { top: 19px; transform: translateX(-50%); font-size: 10px; line-height: 1; color: var(--mist); font-variant-numeric: tabular-nums; }
 .td-thread .tt-ha { transform: none; }
 .td-thread .tt-hz { transform: translateX(-100%); }
+/* 3.126 · Deadlines as a ruler (D): world panel and accent, no paper, a quiet flag per task */
+.td-dl { position: relative; margin: 0 0 4px; }
+.td-dl > span, .td-dl > .dl-f, .td-dl > svg { position: absolute; }
+.td-dl .dl-ax { left: 30px; width: 1px; background: var(--line-2); }
+.td-dl .dl-tk { left: 26px; width: 5px; height: 1px; background: var(--line-2); }
+.td-dl .dl-tk.wk { left: 20px; width: 11px; background: var(--mist); }
+.td-dl .dl-dn { left: 0; transform: translateY(-50%); font-size: 10px; line-height: 1; color: var(--mist); font-variant-numeric: tabular-nums; }
+.td-dl .dl-now { left: 22px; width: 17px; height: 2px; border-radius: 1px; background: var(--accent); }
+.td-dl svg { inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.td-dl line { stroke: var(--line-2); stroke-width: 1; }
+.td-dl circle { fill: var(--mist); }
+.td-dl .dl-f { left: 46px; right: 0; height: 42px; display: grid; align-content: center; gap: 1px; padding: 3px 10px 5px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 5%, var(--panel-2)); color: var(--text); text-align: left; box-shadow: none; cursor: pointer; min-height: 0; }
+.td-dl .dl-f:hover { border-color: var(--line-2); }
+.td-dl .dl-f b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--t-1)/1.25 var(--f-body); }
+.td-dl .dl-f small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: var(--mist); }
+.td-dl .dl-g { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); opacity: .7; }
+.td-dl .dl-f.ok .dl-g { background: var(--good); }
+.td-dl .dl-f.soon { box-shadow: inset 2px 0 0 var(--warn); }
+.td-h small { font-weight: 400; color: var(--mist); font-size: var(--t-1); }
 /* Computer: editing in place */
 .td-edbar { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .td-edbar b { font: 600 var(--t-3) var(--f-display); }
