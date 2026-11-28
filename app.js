@@ -186,7 +186,7 @@
           ${task.pri === 'high' ? `<span class="chip p-high">${esc(t('pri_high'))}</span>` : ''}
           ${(() => { const b = !task.done && ML.taskBlock && ML.taskBlock(task); return b && ML.hm ? `<span class="chip t-at" title="${esc(t('te_time'))}">${esc((b.date !== (task.due || today()) && ML.planDayLabel ? ML.planDayLabel(b.date) + ' ' : '') + ML.hm(b.start))}</span>` : ''; })()}
           <span class="t-extra">${task.project && ML.projChip ? ML.projChip(task.project) : ''}${dueChip(task)}
-          ${task.repeat ? `<span class="chip">↻ ${esc(ML.repeatLabel(task))}</span>` : ''}
+          ${task.repeat ? ML.repStrip(task) : ''}
           ${subs.length ? `<button type="button" class="chip subs-chip" data-act="subs" aria-expanded="${open}">☰ ${subDone}/${subs.length}</button>` : task.done ? '' : `<button type="button" class="chip subs-chip ghosty" data-act="subs" aria-expanded="${open}">+ ${esc(t('step'))}</button>`}
           ${task.notes ? `<span class="chip" title="${esc(task.notes)}">✎</span>` : ''}
           ${task.sample ? `<span class="chip sample">${esc(t('example'))}</span>` : ''}</span>
@@ -236,7 +236,7 @@
   }
   // The form's current values: from its hidden fields, or from the task before the form exists
   function teVal(form, task) {
-    if (!form) { const b = ML.taskBlock ? ML.taskBlock(task) : null; return { mins: task.mins, pri: task.pri === 'high' ? 'high' : 'med', due: task.due || '', project: task.project || '', repeat: task.repeat || '', rdays: (task.days || []).join(','), subject: task.subject || '', at: b ? String(b.start) : '' }; }
+    if (!form) { const b = ML.taskBlock ? ML.taskBlock(task) : null; return { mins: task.mins, pri: task.pri === 'high' ? 'high' : 'med', due: task.due || '', project: task.project || '', repeat: task.repeat || '', rdays: ML.repeatDays(task).join(','), subject: task.subject || '', at: b ? String(b.start) : '' }; }
     const g = n => (form.querySelector(`[name=${n}]`) || {}).value || '';
     return { mins: +g('mins'), pri: g('pri'), due: g('due'), project: g('project'), repeat: g('repeat'), rdays: g('rdays'), subject: g('subject'), at: g('at') };
   }
@@ -252,7 +252,7 @@
       + chip('mins', esc(fmtMins(v.mins)), false, false)
       + (subs.length ? chip('subject', subj ? `<i class="te-dot" style="background:${esc(subj.color || 'var(--accent)')}"></i>${esc(subj.name)}` : esc(t('te_subject')), !!subj, !subj) : '')
       + chip('pri', esc(t('pri_high')), v.pri === 'high', false)
-      + chip('repeat', '↻ ' + esc(v.repeat ? ML.repeatLabel({ repeat: v.repeat, days, wd: task.wd }) : t('repeat')), !!v.repeat, !v.repeat)
+      + chip('repeat', '↻ ' + esc(v.repeat ? ML.repeatLabel({ repeat: 'days', days }) : t('repeat')), !!v.repeat, !v.repeat)
       + chip('project', esc(v.project || t('pl_project')), !!v.project, !v.project)
       + (moreShown ? '' : chip('more', esc(t('te_more')), false, true));
   }
@@ -276,15 +276,11 @@
     }
     if (k === 'repeat') {
       const days = new Set(v.rdays ? v.rdays.split(',').filter(Boolean).map(Number) : []);
-      ML.planPicker('repeat', c, { repeat: v.repeat, days: [...days] }, x => {
-        if (x.day == null) { inp('repeat').value = x.r; inp('rdays').value = ''; redraw(); return; }
+      ML.planPicker('repeat', c, { repeat: 'days', days: [...days] }, x => {
+        if (x.day == null) { inp('repeat').value = ''; inp('rdays').value = ''; redraw(); return; }
         days.has(x.day) ? days.delete(x.day) : days.add(x.day);
-        inp('rdays').value = [...days].join(','); inp('repeat').value = days.size ? 'days' : '';
-        const pop = document.querySelector('.pl-pop'); // the day buttons stay open and toggle
-        if (pop) {
-          pop.querySelectorAll('.pp-day').forEach(d => { const onx = days.has(JSON.parse(d.dataset.pv).day); d.classList.toggle('on', onx); d.setAttribute('aria-pressed', onx); });
-          pop.querySelectorAll('.pp-it').forEach(d => d.classList.toggle('on', !days.size && JSON.parse(d.dataset.pv).r === ''));
-        }
+        inp('rdays').value = [...days].join(','); inp('repeat').value = ML.repeatNorm([...days]).repeat;
+        ML.repPickSync([...days]); // the day buttons stay open and toggle
         form.querySelector('.te-chips').innerHTML = teChipsHtml(task, form);
       });
       return;
@@ -355,15 +351,22 @@
   ML.setSubDone = setSubDone;
   function completeTask(task) {
     // 3.120: ticking a repeating task moves its date to its next day (it used to keep the old date and read « Late »)
-    if (task.repeat) { task.dueBefore = task.due || ''; const nx = ML.nextRepeat(task, ML.addDays(today(), 1)); if (nx) task.due = nx; }
+    let back = null;
+    if (task.repeat) {
+      task.dueBefore = task.due || ''; back = ML.nextRepeat(task, ML.addDays(today(), 1)); if (back) task.due = back;
+      // 3.121: the days it was done, for the strip of the week (two weeks kept)
+      const td = today(), lim = ML.addDays(td, -14); task.hist = (task.hist || []).filter(d => d >= lim && d !== td).concat(td);
+    }
     task.done = true; task.doneAt = Date.now();
     (task.subs || []).forEach(s => { s.done = true; });
     if (!task.xpGiven && !task.sample) {
       task.xpGiven = true;
       const xp = ML.taskXp(task);
       addXp(xp);
-      toast(t('task_done_xp', { xp }));
+      if (!task.repeat) toast(t('task_done_xp', { xp }));
     }
+    // a repeating task says when it comes back, with Undo
+    if (task.repeat) toast(back ? t('rep_done', { d: ML.dayWord(back) }) : t('dg_done'), { key: 'repdone', action: { label: t('dg_undo'), fn: () => { reopenTask(task); save(); renderAll(); } } });
     if (S.activeId === task.id && !running()) S.activeId = null;
     emit('task:done', task);
   }
@@ -371,6 +374,7 @@
   // Unticking a repeating task gives its date back
   function reopenTask(task) {
     if (task.repeat && task.dueBefore !== undefined) { if (task.dueBefore) task.due = task.dueBefore; else delete task.due; }
+    if (task.hist && task.doneAt) { const d = dayKey(new Date(task.doneAt)); task.hist = task.hist.filter(x => x !== d); }
     delete task.dueBefore; task.done = false;
   }
   ML.reopenTask = reopenTask;
@@ -468,11 +472,8 @@
     task.due = fd.get('due') || null;
     task.project = String(fd.get('project') || '').trim() || null;
     const rep = fd.get('repeat') || '', days = String(fd.get('rdays') || '').split(',').filter(Boolean).map(Number);
-    if (rep !== task.repeat || rep === 'days') {
-      task.repeat = rep === 'days' && !days.length ? '' : rep;
-      if (task.repeat === 'weekly') task.wd = (task.due ? ML.parseDay(task.due) : new Date()).getDay();
-      if (task.repeat === 'days') task.days = days; else delete task.days;
-    }
+    // 3.121: the form holds the seven days; the repeat is set again only when they changed
+    if ((rep ? days : []).sort().join() !== ML.repeatDays(task).sort().join()) ML.setTaskRepeat(task, rep ? days : []);
     task.notes = String(fd.get('notes') || '').trim();
     const ns = String(fd.get('newsub') || '').trim();
     if (ns) (task.subs || (task.subs = [])).push({ id: uid(), text: ns, done: false });
@@ -516,8 +517,68 @@
   const WD_ORDER = [1, 2, 3, 4, 5, 6, 0];
   ML.WD_ORDER = WD_ORDER;
   ML.wdName = (wd, style = 'short') => new Date(2024, 0, 7 + wd).toLocaleDateString(ML.locale(), { weekday: style }); // 2024-01-07 is a Sunday
-  ML.repeatLabel = task => !task.repeat ? '' : task.repeat === 'days' ? WD_ORDER.filter(d => (task.days || []).includes(d)).map(d => ML.wdName(d)).join(' ')
-    : task.repeat === 'weekly' && task.wd != null ? t('repeat_weekly_on', { d: ML.wdName(task.wd, 'long') }) : t('repeat_' + task.repeat);
+  /* Plan v3 (3.121): one way to set a repeat, the seven days. All seven = daily, Mon to Fri = weekdays, the rest = chosen
+     days (one day replaces the old « weekly »). The old values still read the same. */
+  const ALL7 = [0, 1, 2, 3, 4, 5, 6], WKD = [1, 2, 3, 4, 5];
+  ML.repeatDays = task => {
+    if (!task || !task.repeat) return [];
+    if (task.repeat === 'daily') return ALL7.slice();
+    if (task.repeat === 'weekdays') return WKD.slice();
+    if (task.repeat === 'weekly') return [task.wd ?? (task.due ? ML.parseDay(task.due) : new Date()).getDay()];
+    return task.repeat === 'days' ? (task.days || []).slice() : [];
+  };
+  ML.repeatNorm = days => {
+    const s = [...new Set(days)].sort((a, b) => a - b);
+    if (!s.length) return { repeat: '' };
+    if (s.length === 7) return { repeat: 'daily' };
+    if (s.join() === '1,2,3,4,5') return { repeat: 'weekdays' };
+    return { repeat: 'days', days: s };
+  };
+  ML.repeatLabel = task => {
+    const d = ML.repeatDays(task);
+    if (!d.length) return '';
+    if (d.length === 7) return t('repeat_daily');
+    if (d.length === 5 && WKD.every(x => d.includes(x))) return t('repeat_weekdays');
+    if (d.length === 1) return t('repeat_weekly_on', { d: ML.wdName(d[0], 'long') });
+    return WD_ORDER.filter(x => d.includes(x)).map(x => ML.wdName(x)).join(' ');
+  };
+  // « demain », « jeudi », « jeu. 10 déc. »
+  ML.dayWord = k => {
+    const td = today(); if (k === td) return t('today').toLowerCase(); if (k === ML.addDays(td, 1)) return t('tomorrow').toLowerCase();
+    const d = ML.parseDay(k); return d.toLocaleDateString(ML.locale(), k <= ML.addDays(td, 6) ? { weekday: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  // The line under the seven days: what the repeat is, and when it comes back
+  ML.repeatSentence = days => {
+    if (!days.length) return t('rep_s_none');
+    const nx = ML.nextRepeat({ repeat: 'days', days }, today());
+    return ML.repeatLabel({ repeat: 'days', days }) + (nx ? ' · ' + t('rep_s_next', { d: ML.dayWord(nx) }) : '');
+  };
+  // Sets a task's repeat from its days; an open task moves to its next day when its date isn't one of them
+  ML.setTaskRepeat = (task, days) => {
+    const n = ML.repeatNorm(days);
+    delete task.days; delete task.wd;
+    if (n.repeat) task.repeat = n.repeat; else delete task.repeat;
+    if (n.days) task.days = n.days;
+    if (task.repeat && !task.done && (!task.due || !repeatsOn(task, task.due) || task.due < today())) { const nx = ML.nextRepeat(task, today()); if (nx) task.due = nx; }
+    emit('task:repeat', task);
+  };
+  // The seven days of this week under a repeating task: the days it repeats framed, done ones filled, missed ones red
+  ML.repStrip = task => {
+    const d = ML.repeatDays(task); if (!d.length) return '';
+    const td = today(), ws = ML.addDays(td, -((ML.parseDay(td).getDay() + 6) % 7)), hist = new Set(task.hist || []);
+    if (task.done && task.doneAt) hist.add(dayKey(new Date(task.doneAt)));
+    const born = task.created ? dayKey(new Date(task.created)) : '';
+    const lab = ML.repeatLabel(task);
+    return `<span class="rp" role="img" title="${esc(lab)}" aria-label="${esc(t('repeat') + ' : ' + lab)}">${ALL7.map(i => {
+      const k = ML.addDays(ws, i), wd = ML.parseDay(k).getDay(), onx = d.includes(wd);
+      const cls = hist.has(k) ? 'ok' : onx && k < td && k >= born ? 'miss' : onx && k === td ? 'td' : onx ? 'on' : '';
+      return `<i class="${cls}">${esc(ML.wdName(wd, 'narrow'))}</i>`;
+    }).join('')}</span>`;
+  };
+  ML.addStrings({
+    fr: { rep_s_none: 'Ne répète pas', rep_s_next: 'prochaine fois {d}', rep_done: 'Fait. Revient {d}.', rep_off: 'Ne plus répéter' },
+    en: { rep_s_none: 'Does not repeat', rep_s_next: 'next {d}', rep_done: 'Done. Back {d}.', rep_off: 'Stop repeating' },
+  });
   // They come back undone on the days they repeat
   // 3.111 (C3): priority is Important or not; old « Basse » tasks become normal (plan.js groups a synced-back « low » with the normal ones)
   const twoPri = () => (S.tasks || []).forEach(x => { if (x.pri === 'low') x.pri = 'med'; });
@@ -706,7 +767,7 @@
   // Spaces: Plan, Study and You. A computer lists a space's sections in a column, a phone opens its home page (3.60)
   const SPACE = { plan: 'plan', day: 'plan', cal: 'plan', notes: 'study', lib: 'study', study: 'study', subjects: 'study', lectures: 'study', learn: 'study', shome: 'study', focus: 'you', tree: 'you', health: 'you', grim: 'you', room: 'study', guide: 'you', yhome: 'you', today: 'today', world: 'world' };
   // You (3.66): the Tree first, then Progress (Focus + Grimoire stats), The game (module), Wellbeing (Health + Screen time). The Room moved to Study
-  const SPACE_FIRST = { plan: 'plan', study: 'notes', you: 'tree' }, HOME_OF = { shome: 'study', yhome: 'you' };
+  const SPACE_FIRST = { plan: 'day', study: 'notes', you: 'tree' }, HOME_OF = { shome: 'study', yhome: 'you' };
   const wideNow = () => !document.documentElement.classList.contains('mnav-on') && matchMedia('(min-width: 900px)').matches;
   ML.SPACE = SPACE;
   ML.addStrings({ fr: { nx_then: 'Ensuite', nx_tick: 'Cocher l’étape : {s}' }, en: { nx_then: 'Next', nx_tick: 'Tick the step: {s}' } });
@@ -737,7 +798,7 @@
   function spaceTab(sp) { const k = S.spaceTab && S.spaceTab[sp]; return k && SPACE[k] === sp && TABS[k] ? k : SPACE_FIRST[sp]; }
   ML.spaceTab = spaceTab;
   for (const k of Object.keys(TABS)) if (TABS[k][0]) $(TABS[k][0]).onclick = () => setTab(k);
-  $('t-plan').onclick = () => setTab(spaceTab('plan'));
+  $('t-plan').onclick = () => setTab(calTab()); // 3.121: Plan opens the day (the thread); All tasks is one entry under it
   $('t-list').onclick = () => setTab('plan');
   $('t-calx').onclick = () => setTab(calTab());
   ['study', 'you'].forEach(k => { $('sp-' + k).onclick = () => setTab(spaceTab(k)); });
@@ -1454,7 +1515,7 @@
     else if (k === 's') { emit('gesture'); emit('sound:toggle'); }
     else if (k === 'c') $('compact-btn').click();
     else if (k === 'f') openFloat();
-    else if ('12345'.includes(k)) setTab(['today', 'plan', calTab(), spaceTab('study'), 'world'][+k - 1]);
+    else if ('12345'.includes(k)) setTab(['today', calTab(), 'plan', spaceTab('study'), 'world'][+k - 1]);
     else if (e.key === '?') showHelp();
   });
 

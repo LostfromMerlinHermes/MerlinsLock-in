@@ -34,12 +34,14 @@
   }
   ML.freeSlots = freeSlots;
 
-  const taskBlock = task => (S.blocks || []).filter(b => b.taskId === task.id && !b.done && b.date >= today()).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0] || null;
+  const taskBlock = task => (task.repeat && ML.dg && ML.dg.ensureWeek && ML.dg.ensureWeek(), S.blocks || []).filter(b => b.taskId === task.id && !b.done && b.date >= today()).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start)[0] || null;
   ML.taskBlock = taskBlock;
 
   // Give a task a time on day k (moves its next block, else places a new one); at == null takes it off the calendar.
   // Returns an undo function.
   function setTime(task, k, at) {
+    // 3.121: a repeating task with a time is a repeating block (one rule for the task, every day it repeats)
+    if (task.repeat && ML.dg && ML.dg.setTaskRule) return ML.dg.setTaskRule(task, k, at);
     const b = taskBlock(task), before = b ? { date: b.date, start: b.start, mins: b.mins } : null, hadDue = task.due;
     if (at == null) {
       const gone = (S.blocks || []).filter(x => x.taskId === task.id && !x.done && x.date >= today());

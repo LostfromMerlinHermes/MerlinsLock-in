@@ -193,10 +193,10 @@
       <div class="m-seg" id="m-seg" role="group" hidden></div>
       <!-- Every section of the current space: a column on a computer (3.60). Phones have home pages instead (today.js). -->
       <div class="subtabs" id="subtabs" role="tablist" hidden>
-        <!-- The Plan is one List and one Calendar (3.82). The old Journée is the Calendar's Day view: its tab ("day") and the
+        <!-- 3.121 (Plan v3): Planning (the day as a thread, Week, Month) first, then All tasks. Before: one List and one Calendar (3.82). The old Journée is the Calendar's Day view: its tab ("day") and the
              Week / Month tab ("cal") stay, behind one Calendar entry (their two buttons are kept hidden for the tab code). -->
-        <button type="button" data-sp="plan" id="t-list"><span data-i18n="nav_list">Liste</span> <span class="count" id="sub-inbox"></span></button>
-        <button type="button" data-sp="plan" id="t-calx" data-i18n="tab_cal">Calendrier</button>
+        <button type="button" data-sp="plan" id="t-calx" data-i18n="nav_sched">Planning</button>
+        <button type="button" data-sp="plan" id="t-list"><span data-i18n="fl_alltasks">Toutes les tâches</span> <span class="count" id="sub-inbox"></span></button>
         <button type="button" role="tab" id="t-day" aria-controls="tab-day" hidden></button>
         <button type="button" role="tab" id="t-cal" aria-controls="tab-cal" hidden></button>
         <!-- the projects: one filter for the List and the Calendar -->

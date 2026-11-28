@@ -6284,3 +6284,102 @@ html.logo-letters .brand-text h1.ml-name { display: none !important; }
 :root[data-theme="sober"][data-sober="plum"] body { background: radial-gradient(110% 70% at 85% -10%, #3a2140 0%, transparent 60%), radial-gradient(90% 60% at 0% 110%, #241530 0%, transparent 60%), var(--void); background-attachment: fixed; }
 :root[data-theme="sober"][data-sober="ink"] body { background: radial-gradient(120% 60% at 50% -20%, #fbf8f1 0%, transparent 70%), linear-gradient(180deg, transparent 70%, #e6dfcf 100%), var(--void); background-attachment: fixed; }
 :root[data-theme="sober"][data-sober="dusk"] body { background: linear-gradient(180deg, #1b2036 0%, #22213a 55%, #33243a 100%) fixed, var(--void); }
+
+/* ===== Plan v3 « le fil » (3.121, proposals/plan-v3): the day as a thread, No time above, Next beside ===== */
+.panel > .subtabs .pl-side, #sub-proj { display: none !important; } /* the project list left the column: one chip in the header */
+.dg-pchip { flex: 0 1 auto; min-width: 0; max-width: 190px; display: inline-flex; align-items: center; gap: 6px; }
+.dg-pchip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-pchip i { width: 8px; height: 8px; border-radius: 50%; background: var(--pc); flex: none; }
+.dg-pchip .dg-i { width: 14px; height: 14px; flex: none; }
+html.mnav-on .dg-add span { display: none; }
+html.mnav-on .dg-pchip { max-width: 130px; }
+.dg-host.fl .dg-wrap.fl-cols { grid-template-columns: minmax(0, 1.55fr) minmax(230px, 1fr); gap: 26px; align-items: start; }
+.fl-lbl { display: flex; align-items: baseline; gap: 8px; min-width: 0; margin-bottom: 8px; }
+.fl-lbl b { flex: none; white-space: nowrap; font: 600 var(--t-1) var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: var(--mist); }
+.fl-n { color: var(--dim); font-size: var(--t-1); }
+.fl-hint { color: var(--dim); font-size: var(--t-1); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.mnav-on .fl-hint { display: none; }
+/* No time: cards in a row that scrolls sideways */
+.fl-shelf { min-width: 0; }
+.fl-cards { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.fl-card { flex: none; width: 176px; min-height: 0; display: grid; align-content: start; gap: 5px; padding: 9px 11px; text-align: left; white-space: normal; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: none; color: var(--text); cursor: grab; scroll-snap-align: start; }
+.fl-card:hover { border-color: var(--line-2); }
+.fl-card b { font-weight: 600; font-size: var(--t-2); line-height: 1.3; overflow-wrap: anywhere; }
+.fl-card.p-high { box-shadow: inset 3px 0 0 var(--accent); }
+.fl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--mist); font-size: var(--t-1); }
+.fl-late { color: var(--warn); font-style: normal; }
+.fl-cmore { width: auto; place-content: center; color: var(--mist); cursor: pointer; border-style: dashed; }
+.fl-proj { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; color: var(--mist); }
+.fl-proj i { width: 7px; height: 7px; border-radius: 50%; background: var(--pc); flex: none; }
+/* The thread: a line down the left, a dot per row */
+.dg-lines.fl-thread { position: relative; gap: 0; padding: 4px 0 8px; }
+.fl-thread::before { content: ""; position: absolute; left: 56px; top: 12px; bottom: 14px; width: 2px; border-radius: 1px; background: var(--line-2); }
+.fl-thread .dg-lr { grid-template-columns: 46px minmax(0, 1fr); gap: 0 26px; padding-bottom: 8px; }
+.fl-thread .dg-lr > time { padding-top: 7px; text-align: right; color: var(--dim); font-weight: 600; }
+.fl-thread .dg-lr::after { content: ""; position: absolute; left: 50px; top: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--void, var(--panel)); border: 2px solid var(--line-2); }
+.fl-thread .dg-lr.cur::after { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+.fl-thread .dg-lr.past::after { border-color: var(--dim); }
+.fl-thread .dg-lr.fl-gap::after { border-style: dashed; }
+.fl-thread .dg-lr.now { padding-bottom: 4px; }
+.fl-thread .dg-lr.now::after { background: var(--accent); border-color: var(--accent); width: 8px; height: 8px; left: 51px; top: 6px; }
+.fl-thread .dg-lr.now > time { color: var(--accent); padding-top: 2px; }
+.fl-nowt { font: 600 var(--t-1) var(--f-display); color: var(--accent); padding-top: 2px; }
+.fl-thread .dg-lfree { min-height: 32px; font-size: var(--t-1); color: var(--dim); }
+.fl-thread .dg-lfree b { font-weight: 600; color: var(--mist); }
+.fl-thread .dg-lfree:hover b { color: var(--accent); }
+/* A block on the thread: the whole title, its time and marks under it */
+.fl-thread .dg-it.fl-it { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 3px 8px; min-height: 0; padding: 8px 10px 8px 34px; font-size: var(--t-2); border-radius: var(--radius); overflow: visible; }
+.fl-it.nock, .fl-it.ev { padding-left: 12px; }
+.fl-it.blk { border-left: 4px solid var(--c); }
+.fl-it.ev { background: transparent; border: 1px dashed color-mix(in srgb, var(--c) 60%, var(--line-2)); box-shadow: inset 4px 0 0 var(--c); }
+.fl-it b { -webkit-line-clamp: unset; display: block; line-height: 1.3; font-size: var(--t-2); }
+.fl-it .dg-ck { left: 11px; top: 10px; width: 16px; height: 16px; border-radius: 5px; }
+.fl-it .fl-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; color: var(--mist); font-size: var(--t-1); white-space: normal; overflow: visible; }
+.fl-it .fl-sub > span { white-space: nowrap; overflow: visible; }
+.fl-it .fl-sub .fl-rep .dg-i { width: 13px; height: 13px; vertical-align: -2px; }
+.fl-go { width: 30px; height: 30px; min-height: 0; padding: 0; margin: -4px -4px 0 0; color: var(--accent); }
+.fl-go .dg-i { width: 16px; height: 16px; fill: currentColor; }
+.fl-rp { grid-column: 1 / -1; justify-self: start; }
+.fl-it.done b { color: var(--mist); }
+/* The form open in the thread, where the block was */
+.fl-edrow::after { background: var(--accent) !important; border-color: var(--accent) !important; }
+.fl-edbox { min-width: 0; padding: 12px; background: var(--panel-2); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 10px 26px -12px rgba(0, 0, 0, .55); }
+.fl-edbox .dg-ed { gap: 10px; }
+.dg-rep7 { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.dg-rep7 .dg-days { display: flex; flex-wrap: wrap; gap: 5px; }
+.dg-rep7 .dg-days label { position: relative; }
+.dg-rep7 .dg-days input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.dg-rep7 .dg-days span { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--line-2); border-radius: 8px; color: var(--mist); font-weight: 600; cursor: pointer; text-transform: uppercase; }
+.dg-rep7 .dg-days input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent, var(--ink)); }
+.dg-rep7 .dg-days input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Next */
+.fl-next { min-width: 0; }
+.fl-next:not(.dg-side) { padding-top: 2px; }
+.dg-wrap:not(.fl-cols) > .fl-next { border-top: 1px solid var(--line); padding-top: 12px; }
+.fl-next-in { display: grid; gap: 2px; }
+.fl-day { justify-self: start; min-height: 0; margin-top: 10px; padding: 0; border: 0; background: none; box-shadow: none; font-weight: 600; font-size: var(--t-2); color: var(--mist); text-transform: capitalize; }
+button.fl-day:hover { color: var(--text); }
+.fl-nr { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 0; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; text-align: left; color: var(--text); font-size: var(--t-2); }
+.fl-nr time { flex: none; min-width: 42px; color: var(--mist); font-variant-numeric: tabular-nums; }
+.fl-nr span { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.fl-nr small { color: var(--mist); font-size: var(--t-1); }
+.fl-box { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--line-2); border-radius: 5px; }
+.fl-later { justify-self: start; min-height: 0; margin-top: 10px; padding: 4px 0; border: 0; background: none; box-shadow: none; font-weight: 600; color: var(--mist); }
+.fl-later:hover { color: var(--accent); }
+/* The week of a repeating task: framed days it repeats, filled when done, red when missed */
+.rp { display: inline-flex; gap: 2px; align-items: center; vertical-align: middle; }
+.rp i { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 3px; font: 600 9px/1 var(--f-display); font-style: normal; color: var(--dim); text-transform: uppercase; }
+.rp i.on { color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+.rp i.td { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.rp i.ok { background: var(--good); color: var(--on-accent, var(--ink)); }
+.rp i.miss { color: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 50%, transparent); }
+.pp-rep7 { display: grid; gap: 8px; padding: 6px 8px 8px; }
+.pp-rep7 > div { display: flex; gap: 4px; flex-wrap: wrap; }
+.pp-rsent { color: var(--mist); font-size: var(--t-1); }
+.pp-projs .pp-q { width: 100%; margin-bottom: 6px; }
+.pp-more > summary { cursor: pointer; padding: 6px 10px; color: var(--mist); font-size: var(--t-1); }
+@media (prefers-reduced-motion: reduce) { .fl-cards { scroll-behavior: auto; } }
+html.mnav-on .fl-thread .dg-lr.fl-edrow { grid-template-columns: minmax(0, 1fr); }
+html.mnav-on .fl-thread .dg-lr.fl-edrow > time, html.mnav-on .fl-thread .dg-lr.fl-edrow::after { display: none; }
+html.mnav-on .fl-edbox { position: relative; z-index: 1; }
+.fl-go { border: 0; background: none; box-shadow: none; }

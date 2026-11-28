@@ -29,7 +29,7 @@
   };
   const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
   const label = k => t(k === 'today' ? 'nav_today' : k === 'timer' ? 'nav_timer' : k === 'study' ? 'sp_study' : k === 'you' ? 'sp_you' : k === 'world' ? 'sp_world' : 'tab_' + k);
-  const tabName = k => t(k === 'today' ? 'nav_today' : k === 'world' ? 'sp_world' : k === 'day' || k === 'cal' ? 'tab_plan' : k === 'shome' ? 'sp_study' : k === 'yhome' ? 'sp_you' : k === 'lib' ? 'nav_lib' : k === 'study' ? (S.study && S.study.tool && S.study.tool !== 'cards' ? 'st_tools' : 'tab_cards') : 'tab_' + k);
+  const tabName = k => t(k === 'plan' ? (ML.listsOn && ML.listsOn() ? 'fl_lists' : 'fl_alltasks') : k === 'today' ? 'nav_today' : k === 'world' ? 'sp_world' : k === 'day' || k === 'cal' ? 'tab_plan' : k === 'shome' ? 'sp_study' : k === 'yhome' ? 'sp_you' : k === 'lib' ? 'nav_lib' : k === 'study' ? (S.study && S.study.tool && S.study.tool !== 'cards' ? 'st_tools' : 'tab_cards') : 'tab_' + k);
 
   let view = null;
   try { view = localStorage.getItem(KEY); } catch (e) {}
@@ -75,12 +75,13 @@
       title.classList.toggle('has-menu', menu);
       title.disabled = !menu;
     }
-    if (back) back.hidden = !(onx && view === 'tab' && (sp === 'study' || sp === 'you') && S.tab !== 'shome' && S.tab !== 'yhome');
+    // 3.121 (Plan v3): Planning is the Plan's page; All tasks and Lists are pages under it, with a back arrow and their switch
+    const inList = inPlan && S.tab === 'plan';
+    if (back) back.hidden = !(onx && view === 'tab' && ((sp === 'study' || sp === 'you') && S.tab !== 'shome' && S.tab !== 'yhome' || inList));
     if (seg) {
-      seg.hidden = !inPlan;
-      if (inPlan) {
-        // 3.108: Lists sit between the tasks and the calendar (lists.js); the tasks' button says Tasks so it can't be read as Lists
-        const lm = !!(ML.listsOn && ML.listsOn()), html = [['plan', ML.listsOn ? 'ls_tasks' : 'nav_list', S.tab === 'plan' && !lm], ...(ML.listsOn ? [['lists', 'ls_lists', S.tab === 'plan' && lm]] : []), ['calx', 'tab_cal', S.tab !== 'plan']].map(([k, s, on]) => `<button type="button" data-seg="${k}" aria-pressed="${on}">${esc(t(s))}</button>`).join('');
+      seg.hidden = !(inList && ML.listsOn);
+      if (inList && ML.listsOn) {
+        const lm = ML.listsOn(), html = [['plan', 'fl_alltasks', !lm], ['lists', 'ls_lists', lm]].map(([k, s, on]) => `<button type="button" data-seg="${k}" aria-pressed="${on}">${esc(t(s))}</button>`).join('');
         if (seg.dataset.h !== html) { seg.innerHTML = html; seg.dataset.h = html; }
       }
     }
@@ -140,7 +141,7 @@
   });
 
   // A tap on a space: its home page, or its last section for Plan
-  const goSpace = k => setView(k === 'plan' ? ML.spaceTab('plan') : HOME[k]);
+  const goSpace = k => setView(k === 'plan' ? ML.calTab() : HOME[k]); // 3.121: Plan opens Planning
   $('mnav').addEventListener('click', e => {
     const b = e.target.closest('[data-mnav]'); if (!b) return;
     const k = b.dataset.mnav;
@@ -150,7 +151,7 @@
     goSpace(k);
   });
   $('m-close').onclick = closeTimer;
-  $('m-back').onclick = () => setView(ML.SPACE[S.tab] === 'you' ? 'yhome' : 'shome');
+  $('m-back').onclick = () => setView(S.tab === 'plan' ? ML.calTab() : ML.SPACE[S.tab] === 'you' ? 'yhome' : 'shome');
   $('m-seg').addEventListener('click', e => { const b = e.target.closest('[data-seg]'); if (!b) return; const k = b.dataset.seg; if (k !== 'calx' && ML.setListsMode) ML.setListsMode(k === 'lists' ? 'lists' : 'tasks'); setView(k === 'calx' ? ML.calTab() : 'plan'); });
   on('lists:mode', () => { if (active()) renderHead(true); });
   // The profile: You's home page on a phone, its last section on a computer

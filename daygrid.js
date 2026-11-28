@@ -57,9 +57,22 @@
   });
 
   const SNAP = 15, DAY = 1440, GUT = 46;
+  // Plan v3 (3.121, proposals/plan-v3 « le fil »): the day as a thread, tasks without a time above it, what comes next beside it
+  ML.addStrings({
+    fr: { fl_untimed: 'Sans heure', fl_drag: 'Touche une tâche pour lui donner une heure, ou glisse-la sur le fil', fl_others: 'Autres tâches · {n}', fl_fewer: 'Moins',
+      fl_next: 'Ensuite', fl_week: 'Cette semaine', fl_later: 'Plus tard · {n}', fl_alltasks: 'Toutes les tâches', fl_lists: 'Listes', fl_more: 'Plus',
+      fl_free: 'Libre · {d}', fl_free_to: 'Libre jusqu’à {t}', fl_put: '+ Poser', fl_now: 'Maintenant · {t}', fl_late: 'en retard', fl_ev: 'Événement',
+      fl_empty_next: 'Rien de prévu.', fl_edplace: 'Fenêtre d’édition', fl_e_pop: 'À côté du bloc', fl_e_side: 'Panneau latéral', fl_planned: '{p} prévues',
+      fl_due: 'échéance {d}', fl_part: '{p} sur {e} placées', nav_sched: 'Planning' },
+    en: { fl_untimed: 'No time', fl_drag: 'Tap a task to give it a time, or drag it onto the thread', fl_others: 'Other tasks · {n}', fl_fewer: 'Fewer',
+      fl_next: 'Next', fl_week: 'This week', fl_later: 'Later · {n}', fl_alltasks: 'All tasks', fl_lists: 'Lists', fl_more: 'More',
+      fl_free: 'Free · {d}', fl_free_to: 'Free until {t}', fl_put: '+ Add', fl_now: 'Now · {t}', fl_late: 'late', fl_ev: 'Event',
+      fl_empty_next: 'Nothing planned.', fl_edplace: 'Edit window', fl_e_pop: 'Next to the block', fl_e_side: 'Side panel', fl_planned: '{p} planned',
+      fl_due: 'due {d}', fl_part: '{p} of {e} placed', nav_sched: 'Schedule' },
+  });
   // Blocks that are not a task to tick by default (a break, rest, a meal); the form can switch it either way
   const NOCHECK = /(^|[\s'’(-])(pause|repos|sieste|break|rest|nap|déjeuner|dîner|repas|lunch|dinner)($|[\s,.)-])/i;
-  const HPX = { day: { compact: 28, normal: 52, large: 84 }, week: { compact: 22, normal: 34, large: 52 } };
+  const HPX = { day: { compact: 28, normal: 52, large: 84 }, week: { compact: 22, normal: 40, large: 52 } }; // 3.121: one size, tall enough for two lines of title in an hour
   const I = {
     view: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     wide: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
@@ -68,6 +81,7 @@
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', trash: '<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>',
     rep: '<path d="M4 12a7 7 0 0 1 12-5l2 2M20 12a7 7 0 0 1-12 5l-2-2M18 4v5h-5M6 20v-5h5"/>', bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>',
     side: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14.5 5v14"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
     up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', l: '<path d="M15 6l-6 6 6 6"/>', r: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   const ico = (k, cls = '') => `<svg class="dg-i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
@@ -81,10 +95,13 @@
   function setHid(w, on) { if (w === 'tray') { C().sideOff = on; if (on) ed = null; } else { const h = C().hide || (C().hide = {}); if (on) h[w] = true; else delete h[w]; } save(); }
   const hideBtn = w => `<button type="button" class="ghost icon-only dg-ib dg-hide" data-hide="${w}" aria-label="${esc(t('dg_hide'))}" title="${esc(t('dg_hide'))}">${ico('x')}</button>`;
   const myHours = () => [C().hFrom != null ? C().hFrom : 7, C().hTo != null ? C().hTo : 23];
+  // 3.121: no more Density or Layout. The day is always the thread (the old Lines), the week one size; Hours stay
   function disp(view) {
     const all = C().disp || (C().disp = {}), v = all[view] || {};
-    return { d: HPX[view][v.d] ? v.d : (view === 'week' ? 'compact' : 'normal'), h: ['24', 'mine', 'auto'].includes(v.h) ? v.h : 'mine', l: view === 'day' && v.l === 'lines' ? 'lines' : 'grid' };
+    return { d: 'normal', h: v.h === '24' ? '24' : 'mine', l: view === 'day' ? 'lines' : 'grid' };
   }
+  // Where the form opens: next to the block (in the thread, a bubble in the week) or in a side panel (computer only)
+  const edSide = () => C().edPlace === 'side' && desktop();
   function setDisp(view, key, val) { const all = C().disp || (C().disp = {}); (all[view] || (all[view] = {}))[key] = val; save(); }
   let sel = null;   // { kind: 'blk'|'ev', id, k }
   let ed = null;    // { mode: 'new'|'edit', kind, id, k, s, e, title, allday }
@@ -103,7 +120,8 @@
   const getE = id => S.events.find(e => e.id === id);
   const blockTask = b => b.taskId && S.tasks.find(x => x.id === b.taskId);
   const blockName = b => { const x = blockTask(b); return x ? ML.titleOf(x) : (b.title || '…'); };
-  const blockDone = b => !b.undone && !!(b.done || (blockTask(b) || {}).done);
+  // a block made by a repeating task's rule is done on its own day only (the task is done today, not every day)
+  const blockDone = b => !b.undone && !!(b.done || (!b.rule && (blockTask(b) || {}).done));
   ML.blockDone = blockDone;
   const isRep = ev => !!(ev.repeat && ev.repeat !== 'none');
   /* Repeating blocks (3.79): a rule in S.blockRules makes one real block per matching day, with the id
@@ -120,7 +138,8 @@
       if (!ruleOn(r, k)) return;
       const id = r.id + '@' + k;
       if (S.blocks.some(b => b.id === id)) return;
-      const b = { id, date: k, start: r.start, mins: r.mins, taskId: null, title: r.title, color: r.color || null, done: false, rule: r.id };
+      // 3.121: a repeating task with a time is a rule that carries its task (taskId), so its blocks tick the task
+      const b = { id, date: k, start: r.start, mins: r.mins, taskId: r.taskId || null, title: r.taskId ? null : r.title, color: r.color || null, done: false, rule: r.id };
       if (r.check === false) b.check = false;
       S.blocks.push(b); n++;
     });
@@ -265,7 +284,7 @@
   function toggleDone(id) {
     const b = getB(id); if (!b) return;
     if (blockDone(b)) { b.done = false; b.undone = true; }
-    else { b.done = true; delete b.undone; const task = blockTask(b); if (task && !task.done) ML.completeTask(task); emit('block:done', b); }
+    else { b.done = true; delete b.undone; const task = blockTask(b); if (task && !task.done && (!b.rule || b.date <= today())) ML.completeTask(task); emit('block:done', b); }
     save(); ML.renderAll();
   }
   function duplicate(kind, id, k) {
@@ -310,22 +329,26 @@
   // The form's Repeat fields on a block: start, change or stop its rule
   function setRule(b, d) {
     let r = ruleOf(b);
+    const task = blockTask(b);
     if (d.rep === 'no') {
       if (!r) return;
       r.until = b.date < r.from ? r.from : b.date;
       const gone = new Set(laterOf(r, b.date).map(x => x.id));
       S.blocks = S.blocks.filter(x => !gone.has(x.id));
       delete b.rule;
+      if (task && task.repeat) { syncing = true; ML.setTaskRepeat(task, []); syncing = false; }
       return;
     }
     const days = d.rep === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : (d.days && d.days.length ? d.days : [parseDay(b.date).getDay()]);
     if (!r) {
-      r = { id: uid(), title: blockName(b), start: b.start, mins: b.mins, days, from: b.date, until: d.until || null, color: b.color || null, skip: [b.date] };
+      r = { id: uid(), title: task ? null : blockName(b), taskId: task ? task.id : null, start: b.start, mins: b.mins, days, from: b.date, until: d.until || null, color: b.color || null, skip: [b.date] };
       if (b.check === false) r.check = false;
       RULES().push(r); b.rule = r.id;
+      if (task) { syncing = true; ML.setTaskRepeat(task, days); syncing = false; }
       return;
     }
     r.days = days; r.until = d.until || null;
+    if (task) { syncing = true; ML.setTaskRepeat(task, days); syncing = false; }
     const gone = new Set(laterOf(r, b.date).filter(x => x.id === r.id + '@' + x.date && !ruleOn(r, x.date)).map(x => x.id));
     S.blocks = S.blocks.filter(x => !gone.has(x.id));
   }
@@ -333,9 +356,9 @@
   function applyToRule(id) {
     const b = getB(id), r = ruleOf(b); if (!r) return;
     const snap = snapshot();
-    Object.assign(r, { start: b.start, mins: b.mins, title: blockName(b), color: b.color || null });
+    Object.assign(r, { start: b.start, mins: b.mins, title: r.taskId ? null : blockName(b), color: b.color || null });
     if (b.check === false) r.check = false; else delete r.check;
-    laterOf(r, b.date).forEach(x => { Object.assign(x, { start: r.start, mins: r.mins, title: r.title, taskId: null, color: r.color }); if (r.check === false) x.check = false; else delete x.check; });
+    laterOf(r, b.date).forEach(x => { Object.assign(x, { start: r.start, mins: r.mins, title: r.title, taskId: r.taskId || null, color: r.color }); if (r.check === false) x.check = false; else delete x.check; });
     changed(t('dg_rep_all_done'), snap);
   }
   const askRule = b => { if (ruleOf(b)) toast(t('dg_rep_once'), { key: 'dgrep', action: { label: t('dg_rep_all'), fn: () => applyToRule(b.id) } }); };
@@ -349,6 +372,50 @@
     sel = null; ed = null;
     changed(t('dg_rep_stopped'), snap);
   }
+
+  /* ---------- Repeating tasks with a time (3.121): a repeating task given a time is a repeating block ---------- */
+  let syncing = false; // the form's Repeat on a task block sets the task's repeat: don't come back here from task:repeat
+  const taskRule = task => RULES().find(r => r.taskId === task.id && (!r.until || r.until >= today())) || null;
+  function endRule(r) {
+    const td = today();
+    r.until = addDays(td, -1);
+    S.blocks = S.blocks.filter(x => !(x.rule === r.id && x.date >= td && !blockDone(x)));
+  }
+  const ensureWeek = () => { for (let i = 0; i < 8; i++) ensureRules(addDays(today(), i)); };
+  // Give a repeating task a time from day k on (at == null takes it off). Returns an undo.
+  function setTaskRule(task, k, at) {
+    const before = JSON.stringify({ r: S.blockRules || [], b: S.blocks });
+    const undo = () => { const o = JSON.parse(before); S.blockRules = o.r; S.blocks = o.b; };
+    const td = today(), days = ML.repeatDays(task), mins = task.mins || 30;
+    let r = taskRule(task);
+    // its one-off blocks from today on give way to the rule
+    S.blocks = S.blocks.filter(x => !(x.taskId === task.id && !x.rule && x.date >= td && !blockDone(x)));
+    if (at == null || !days.length) { if (r) endRule(r); return undo; }
+    if (r) {
+      Object.assign(r, { start: at, mins, days });
+      S.blocks.forEach(x => { if (x.rule === r.id && x.date >= td && !blockDone(x)) { x.start = at; x.mins = mins; } });
+    } else {
+      r = { id: uid(), taskId: task.id, title: null, start: at, mins, days, from: k < td ? td : k, until: null, color: null, skip: [] };
+      RULES().push(r);
+    }
+    ensureWeek();
+    return undo;
+  }
+  // The task's days changed in its form: its rule follows
+  on('task:repeat', task => {
+    if (syncing) return;
+    const r = taskRule(task); if (!r) return;
+    const days = ML.repeatDays(task);
+    if (!days.length) { endRule(r); return; }
+    r.days = days;
+    const td = today();
+    S.blocks = S.blocks.filter(x => !(x.rule === r.id && x.date >= td && !blockDone(x) && !days.includes(parseDay(x.date).getDay())));
+    ensureWeek();
+  });
+  // Ticked in the list: today's block of its rule is done too
+  on('task:done', task => { if (!task.repeat) return; const td = today(); (S.blocks || []).forEach(b => { if (b.taskId === task.id && b.rule && b.date === td) { b.done = true; delete b.undone; } }); });
+  on('task:deleted', id => { RULES().filter(r => r.taskId === id).forEach(endRule); S.blockRules = RULES().filter(r => r.taskId !== id); });
+  on('started', ensureWeek); on('newday', ensureWeek);
 
   /* ---------- Blocks not done (2A card, 2B menu) ---------- */
   // Move a block to the first free slot of day `to` (from now on today); the next day if `to` is full
@@ -440,7 +507,7 @@
     changed(tn('dg_tpl_added', n), snap);
   }
 
-  ML.dg = { nextFree, busy, addBlock, ripple, placeTask, blockName, freeMins, itemsOn, toggleDone, myHours };
+  ML.dg = { nextFree, busy, addBlock, ripple, placeTask, blockName, freeMins, itemsOn, toggleDone, myHours, setTaskRule, taskRule, ensureWeek };
 
   /* ---------- Layout: at most `cap` side by side; events stay visible first, then blocks not done ---------- */
   function layout(list, cap) {
@@ -617,24 +684,99 @@
       ${it.feed ? '' : `<button type="button" class="small ghost danger icon-only" data-act="del" aria-label="${esc(t('dg_del'))}" title="${esc(t('dg_del'))}">${ico('trash')}</button>`}
     </div>`;
   }
-  // Lines (C3): the day as rows, overlaps written out, free gaps you can tap
-  function linesHtml(k) {
-    const td = today(), nm = nowMins(), its = itemsOn(k).sort((a, b) => a.s - b.s || a.e - b.e);
-    if (!its.length) return `<p class="hint dg-empty">${esc(t('day_empty'))}</p>`;
-    let rows = '', s = its[0].s, nowDone = k !== td;
-    const gap = (a, b) => b - a >= 20 ? `<div class="dg-lr"><time>${hm(a)}</time><button type="button" class="dg-lfree" data-free="${k}|${a}|${b}"><span>${esc(t('dg_free', { d: fmtMins(b - a) }))}</span>${ico('plus')}</button></div>` : '';
-    const nowRow = () => `<div class="dg-lr now"><time>${hm(nm)}</time><i class="dg-lnow"></i></div>`;
+  /* ---------- The thread (3.121, Plan v3 « le fil »): the day top to bottom, the form opens in the block itself ---------- */
+  const inlineEd = host => host && host.view === 'day' && !(host.wideNow && edSide());
+  const projTag = n => n ? `<span class="fl-proj" style="--pc:${ML.projColor ? ML.projColor(n) : 'var(--mist)'}"><i></i>${esc(n)}</span>` : '';
+  const edRow = (at, k) => `<div class="dg-lr fl-edrow"><time>${hm(at)}</time><div class="fl-edbox">${editorHtml(true)}</div></div>`;
+  function threadHtml(host, k) {
+    const td = today(), nm = nowMins(), [h0, h1] = myHours(), isTd = k === td, past = k < td;
+    const its = itemsOn(k).sort((a, b) => a.s - b.s || a.e - b.e);
+    const inl = inlineEd(host) && ed && (ed.mode === 'edit' ? its.some(i => i.id === ed.id) : ed.k === k && !ed.allday);
+    const edNew = inl && ed.mode === 'new' ? ed : null;
+    const gapFrom = past ? DAY : isTd ? nm : 0; // free gaps: from now on today, none on a past day
+    let rows = '', cur = Math.min(h0 * 60, its.length ? its[0].s : DAY), nowDone = !isTd, newDone = !edNew;
+    const gap = (a, b, last) => {
+      a = Math.max(a, gapFrom); if (b - a < 30) return '';
+      if (edNew && !newDone && edNew.s >= a && edNew.s < b) return ''; // the new item's form sits there
+      const lab = last ? t('fl_free_to', { t: hm(b === DAY ? 0 : b).replace(/^0:00$/, '24:00') }) : t('fl_free', { d: fmtMins(b - a) });
+      return `<div class="dg-lr fl-gap"><time>${hm(a)}</time><button type="button" class="dg-lfree" data-free="${k}|${a}|${b}"><span>${esc(lab)}</span><b>${esc(t('fl_put'))}</b></button></div>`;
+    };
+    const nowRow = () => `<div class="dg-lr now"><time>${hm(nm)}</time><span class="fl-nowt">${esc(t('fl_now', { t: hm(nm) }))}</span></div>`;
+    const putNew = upTo => { if (!newDone && edNew.s <= upTo) { rows += edRow(edNew.s, k); newDone = true; } };
     its.forEach((i, ix) => {
-      if (!nowDone && nm < i.s) { if (nm > s) rows += gap(s, nm); rows += nowRow(); nowDone = true; s = Math.max(s, nm); }
-      rows += gap(s, i.s);
-      const clash = its.slice(0, ix).find(j => j.e > i.s);
-      rows += `<div class="dg-lr"><time>${hm(i.s)}</time><div class="dg-it ${i.kind} ${i.done ? 'done' : ''} ${i.nock ? 'nock' : ''} ${isSel(i) ? 'sel' : ''}" role="button" tabindex="0" data-kind="${i.kind}" data-id="${i.id}" data-k="${k}" data-open="1" style="--c:${i.c}">`
-        + (i.kind === 'blk' && !i.nock ? `<button type="button" class="dg-ck" data-ck="${i.id}" aria-pressed="${i.done}" aria-label="${esc(t(i.done ? 'dg_undone' : 'dg_done'))}"></button>` : '')
-        + `<b>${esc(i.title)}</b><span>${esc(t('dg_until', { t: hm(i.e === DAY ? 0 : i.e) }))}</span>${clash ? `<small class="dg-ov">${esc(t('dg_overlaps', { t: clash.title }))}</small>` : ''}</div></div>`;
-      s = Math.max(s, i.e);
+      if (!nowDone && nm < i.s) { rows += gap(cur, nm); putNew(nm); rows += nowRow(); nowDone = true; cur = Math.max(cur, nm); }
+      rows += gap(cur, i.s);
+      if (edNew) putNew(i.s);
+      if (inl && ed.mode === 'edit' && ed.id === i.id) rows += edRow(i.s, k);
+      else rows += itemRow(i, k, its.slice(0, ix).find(j => j.e > i.s), isTd, nm);
+      cur = Math.max(cur, i.e);
     });
-    if (!nowDone && nm > s) { rows += gap(s, nm); rows += nowRow(); }
-    return `<div class="dg-lines">${rows}</div>`;
+    if (!nowDone && nm >= cur) { rows += gap(cur, nm); putNew(nm); rows += nowRow(); cur = Math.max(cur, nm); }
+    rows += gap(cur, h1 * 60, true);
+    if (edNew && !newDone) rows += edRow(edNew.s, k);
+    if (!rows) rows = `<p class="hint dg-empty">${esc(t('day_empty'))}</p>`;
+    return `<div class="dg-lines fl-thread ${past ? 'past' : ''}">${rows}</div>`;
+  }
+  function itemRow(i, k, clash, isTd, nm) {
+    const b = i.b, task = b && blockTask(b), miss = i.kind === 'blk' && b && isMissed(b);
+    const pastRow = k < today() || (isTd && i.e <= nm), curRow = isTd && i.s <= nm && nm < i.e;
+    const time = hm(i.s) + ' – ' + hm(i.e === DAY ? 0 : i.e).replace(/^0:00$/, '24:00');
+    const rep = task && task.repeat && ML.repStrip ? ML.repStrip(task) : (i.rep || (b && b.rule)) ? `<span class="fl-rep">${ico('rep')}</span>` : '';
+    const sub = [`<span>${esc(i.kind === 'ev' ? t('fl_ev') + ' · ' + time : time)}</span>`, task && task.project ? projTag(task.project) : '', rep,
+      i.flag ? `<em class="dg-flag">${esc(i.flag)}</em>` : '', clash ? `<small class="dg-ov">${esc(t('dg_overlaps', { t: clash.title }))}</small>` : ''].filter(Boolean).join('');
+    const go = i.kind === 'blk' && !i.done && !miss && k >= today() ? `<button type="button" class="ghost icon-only fl-go" data-flgo="${i.id}" aria-label="${esc(t('dg_lock'))}" title="${esc(t('dg_lock'))}">${ico('play')}</button>` : '';
+    const rp = miss ? `<button type="button" class="small fl-rp" data-flrp="${i.id}">${esc(t('dg_resched'))}</button>` : '';
+    return `<div class="dg-lr ${pastRow ? 'past' : ''} ${curRow ? 'cur' : ''}"><time>${hm(i.s)}</time><div class="dg-it fl-it ${i.kind} ${i.done ? 'done' : ''} ${i.nock ? 'nock' : ''} ${miss ? 'miss' : ''} ${isSel(i) ? 'sel' : ''} ${i.dim ? 'dim' : ''} ${i.feed ? 'feed' : ''}" role="button" tabindex="0" data-kind="${i.kind}" data-id="${i.id}" data-k="${k}" data-open="1" style="--c:${i.c}">`
+      + (i.kind === 'blk' && !i.nock ? `<button type="button" class="dg-ck" data-ck="${i.id}" aria-pressed="${i.done}" aria-label="${esc(t(i.done ? 'dg_undone' : 'dg_done'))}"></button>` : '')
+      + `<b>${esc(i.title)}</b>${go}<span class="fl-sub">${sub}</span>${rp}</div></div>`;
+  }
+  // Tasks without a time for this day: due that day (or late, or pinned, today), not yet on the thread
+  function shelfTasks(k) {
+    const td = today(), placed = new Set((S.blocks || []).filter(b => b.date === k && b.taskId).map(b => b.taskId)), pj = projNow();
+    return ML.orderedOpen().filter(x => {
+      if (x.sample || placed.has(x.id) || (pj && x.project !== pj)) return false;
+      const due = x.due || (x.repeat && ML.repeatsOn(x, k) ? k : null);
+      return k === td ? (due && due <= td) || !!x.pin : due === k;
+    });
+  }
+  function cardHtml(x, k) {
+    const late = x.due && x.due < k && !x.repeat, di = x.due >= today() && dueInfo(x);
+    const meta = [x.project ? projTag(x.project) : '', `<span>${esc(fmtMins(di && di.left >= SNAP ? di.left : x.mins || 30))}</span>`,
+      x.repeat && ML.repStrip ? ML.repStrip(x) : '', late ? `<em class="fl-late">${esc(t('fl_late'))}</em>` : ''].filter(Boolean).join('');
+    return `<button type="button" class="fl-card p-${x.pri || 'med'}" draggable="true" data-tray="${x.id}" data-flcard="${x.id}"><b>${esc(ML.titleOf(x))}</b><span class="fl-meta">${meta}</span></button>`;
+  }
+  function shelfHtml(host, k) {
+    if (k < today()) return '';
+    const list = shelfTasks(k), shown = new Set(list.map(x => x.id));
+    const others = trayTasks(host, [k]).filter(x => !shown.has(x.id) && !x.sample && !x.due);
+    if (!list.length && !others.length) return '';
+    const all = !!C().shelfAll, cards = list.concat(all ? others : []);
+    return `<section class="fl-shelf" aria-label="${esc(t('fl_untimed'))}">
+      <div class="fl-lbl"><b>${esc(t('fl_untimed'))}</b><span class="fl-n">${list.length || ''}</span><span class="grow"></span><small class="fl-hint">${esc(t('fl_drag'))}</small></div>
+      <div class="fl-cards">${cards.map(x => cardHtml(x, k)).join('')}${others.length ? `<button type="button" class="fl-card fl-cmore" data-flall aria-expanded="${all}"><span>${esc(all ? t('fl_fewer') : t('fl_others', { n: others.length }))}</span></button>` : ''}</div>
+    </section>`;
+  }
+  // Ensuite: the next day, the rest of the week, then « Later · n » into All tasks
+  function nextHtml(host) {
+    const k0 = host.focus(), d1 = addDays(k0, 1), wkEnd = addDays(k0, 7), pj = projNow(), fit = x => !x.sample && (!pj || x.project === pj);
+    const open = ML.orderedOpen().filter(fit);
+    const its = itemsOn(d1).filter(i => !i.dim).sort((a, b) => a.s - b.s);
+    const placed = new Set((S.blocks || []).filter(b => b.date === d1 && b.taskId).map(b => b.taskId));
+    const dueT = open.filter(x => x.due === d1 && !placed.has(x.id));
+    const wk = open.filter(x => x.due > d1 && x.due <= wkEnd).sort((a, b) => a.due.localeCompare(b.due));
+    const later = open.filter(x => !x.due || x.due > wkEnd).length;
+    const dl = k => { const s = parseDay(k).toLocaleDateString(loc(), { weekday: 'short', day: 'numeric' }); return k === addDays(today(), 1) ? `${t('tomorrow')} · ${s}` : s; };
+    const itRow = i => `<button type="button" class="fl-nr" data-dgday="${d1}"><time>${hm(i.s)}</time><span>${esc(i.title)}</span></button>`;
+    const tkRow = (x, extra) => `<button type="button" class="fl-nr" data-fltask="${x.id}"><i class="fl-box"></i><span>${esc(ML.titleOf(x))}${extra ? `<small>${extra}</small>` : ''}</span></button>`;
+    const wkSub = x => { const di = dueInfo(x), parts = [esc(t('fl_due', { d: parseDay(x.due).toLocaleDateString(loc(), { weekday: 'short', day: 'numeric' }) }))]; if (di && di.planned) parts.push(esc(t('fl_part', { p: fmtMins(di.planned), e: fmtMins(di.est) }))); if (x.project) parts.push(esc(x.project)); return parts.join(' · '); };
+    const day1 = its.map(itRow).join('') + dueT.map(x => tkRow(x, x.repeat ? ML.repeatLabel(x) : x.project ? esc(x.project) : '')).join('');
+    return `<div class="fl-next-in">
+      <div class="fl-lbl"><b>${esc(t('fl_next'))}</b></div>
+      <button type="button" class="fl-day" data-dgday="${d1}">${esc(dl(d1))}</button>
+      ${day1 || `<p class="hint">${esc(t('fl_empty_next'))}</p>`}
+      ${wk.length ? `<div class="fl-day">${esc(t('fl_week'))}</div>${wk.slice(0, 6).map(x => tkRow(x, wkSub(x))).join('')}` : ''}
+      ${later ? `<button type="button" class="fl-later" data-dg2="list">${esc(t('fl_later', { n: later }))}</button>` : ''}
+    </div>`;
   }
   // Week in a narrow column: the seven days as a list
   function weekListHtml(host, days) {
@@ -650,10 +792,11 @@
     }).join('')}</div>`;
   }
   function allDayHtml(host, days) {
-    const any = days.some(k => allDayOn(k).length || dueOn(k).length);
+    const day = host.view === 'day'; // 3.121: in the Day, tasks due that day are in « No time », not here
+    const any = days.some(k => allDayOn(k).length || (!day && dueOn(k).length));
     if (!any) return '';
     const cell = k => allDayOn(k).map(ev => `<button type="button" class="dg-ad" data-kind="ev" data-id="${ev.id}" data-k="${k}" data-open="1" style="--c:${ML.evColor(ev)}">${esc(ev.title)}</button>`).join('')
-      + dueOn(k).map(x => `<span class="dg-ad due" title="${esc(t('dg_due'))}">${esc(ML.titleOf(x))}</span>`).join('');
+      + (day ? '' : dueOn(k).map(x => `<span class="dg-ad due" title="${esc(t('dg_due'))}">${esc(ML.titleOf(x))}</span>`).join(''));
     if (host.view === 'day') return `<div class="dg-adrow">${cell(days[0])}</div>`;
     return `<div class="dg-adrow wk" style="--n:${days.length}"><span></span>${days.map(k => `<div>${cell(k)}</div>`).join('')}</div>`;
   }
@@ -663,16 +806,6 @@
       const d = parseDay(k), f = freeMins(k);
       return `<button type="button" class="dg-wkd ${k === td ? 'today' : ''}" data-dgday="${k}"><small>${esc(d.toLocaleDateString(loc(), { weekday: 'short' }))}</small><b>${d.getDate()}</b>${f != null ? `<em>${esc(t('dg_week_free', { d: fmtMins(f) }))}</em>` : ''}</button>`;
     }).join('')}</div>`;
-  }
-  // E3: the week of the shown day, each with how full it is
-  function stripHtml(k) {
-    const ws = addDays(k, -((parseDay(k).getDay() + 6) % 7)), td = today(), [h0, h1] = myHours();
-    if (hid('strip')) return '';
-    return `<div class="dg-strip">${[...Array(7)].map((_, i) => {
-      const d = addDays(ws, i), dd = parseDay(d);
-      const load = busy(d).reduce((a, [s, e]) => a + Math.max(0, Math.min(e, h1 * 60) - Math.max(s, h0 * 60)), 0) / ((h1 - h0) * 60);
-      return `<button type="button" class="${d === k ? 'on' : ''} ${d === td ? 'today' : ''}" data-dgday="${d}" aria-pressed="${d === k}" aria-label="${esc(dd.toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long' }))}"><small>${esc(dd.toLocaleDateString(loc(), { weekday: 'narrow' }))}</small><b>${dd.getDate()}</b><i style="--w:${Math.round(clamp(load, 0, 1) * 100)}%"></i></button>`;
-    }).join('')}${hideBtn('strip')}</div>`;
   }
   const trayOpen = () => C().trayOpen === true || (C().trayOpen == null && !isPhone()); // closed by default on a phone
   function trayTasks(host, days) {
@@ -709,44 +842,40 @@
     }).join('');
     return `<div class="dg-ptabs">${tabs}</div>${open != null ? `<div class="dg-tasks">${g.get(open).map(trayChip).join('')}</div>` : ''}`;
   }
-  function trayHtml(host, days, inSide) {
+  function trayHtml(host, days) {
     const list = trayTasks(host, days), mins = list.reduce((a, x) => a + trayMins(x), 0);
+    if (!list.length) return '';
     const chips = trayGroups(list);
-    const auto = list.length ? `<button type="button" class="small" data-dg="auto">${esc(host.autoLabel())}</button>` : '';
-    if (inSide) return `<div class="dg-tray side"><div class="dg-mhead"><h3>${esc(t('dg_to_place'))}</h3>${hideBtn('tray')}</div>${list.length ? `<p class="hint">${esc(tn('dg_to_place_n', list.length, { m: fmtMins(mins) }))}</p>${chips}${auto}<p class="hint">${esc(t('dg_tray_hint'))}</p>` : `<p class="hint">${esc(t('dg_tray_empty'))}</p>`}</div>`;
-    if (!list.length || hid('tray')) return '';
+    const auto = `<button type="button" class="small" data-dg="auto">${esc(host.autoLabel())}</button>`;
     const open = trayOpen();
     return `<div class="dg-drawer ${open ? 'open' : ''}">
       <button type="button" class="dg-drawer-bar" data-dg="tray" aria-expanded="${open}"><b>${esc(t('dg_to_place'))}</b><span>${esc(tn('dg_to_place_n', list.length, { m: fmtMins(mins) }))}</span>${ico(open ? 'down' : 'up')}</button>
-      ${open ? `<div class="dg-dbody">${chips}</div><div class="dg-drawer-foot">${auto}<span class="hint">${esc(t('dg_tray_hint'))}</span>${hideBtn('tray')}</div>` : ''}
+      ${open ? `<div class="dg-dbody">${chips}</div><div class="dg-drawer-foot">${auto}<span class="hint">${esc(t('dg_tray_hint'))}</span></div>` : ''}
     </div>`;
   }
+  // 3.121: one header for Day and Week: the view menu, the date, the project chip, the menu ⋯ and Add.
+  // Full width, the panel switch, the View icon and the week strip are gone.
   function headHtml(host, wide) {
-    const dp = disp(host.view);
-    const clock = C().wide && desktop() ? `<span class="dg-clockw"><span class="dg-clock">${MiniView.fmtClock(ML.remainingNow())}</span><button type="button" class="small ${ML.running() ? '' : 'primary'}" data-dg="timer">${ico(ML.running() ? 'pause' : 'play')}${esc(t(ML.running() ? 'dg_pause' : 'dg_lock'))}</button></span>` : '';
+    const pj = projNow(), hasProj = ML.planProjects && ML.planProjects().length;
+    const pchip = hasProj ? `<button type="button" class="chip dg-pchip ${pj ? 'on' : ''}" data-dg="proj" aria-haspopup="true" aria-expanded="false" style="--pc:${pj && ML.projColor ? ML.projColor(pj) : 'var(--mist)'}">${pj ? '<i></i>' : ''}<span>${esc(pj || t('pl_allproj'))}</span>${ico('down')}</button>` : '';
     return `<div class="dg-top">
+      ${host.extraHead ? host.extraHead() : ''}
       <button type="button" class="ghost icon-only dg-ib" data-dg="prev" aria-label="‹">${ico('l')}</button>
       <h3 class="dg-title">${esc(host.title(wide))}</h3>
       <button type="button" class="ghost icon-only dg-ib" data-dg="next" aria-label="›">${ico('r')}</button>
       ${host.showToday() ? `<button type="button" class="ghost small" data-dg="today">${esc(t('today_btn'))}</button>` : ''}
       <span class="grow"></span>
-      ${scoreHtml(host.days())}
-      ${host.extraHead ? host.extraHead() : ''}
-      ${clock}
-      ${host.wideNow ? `<button type="button" class="ghost icon-only dg-ib" data-dg="side" aria-pressed="${!C().sideOff}" aria-label="${esc(t(C().sideOff ? 'dg_side_on' : 'dg_side_off'))}" title="${esc(t(C().sideOff ? 'dg_side_on' : 'dg_side_off'))}">${ico('side')}</button>` : ''}
-      <button type="button" class="ghost icon-only dg-ib" data-dg="view" aria-haspopup="true" aria-label="${esc(t('dg_view'))}" title="${esc(t('dg_view'))}" data-v="${dp.d}">${ico('view')}</button>
-      ${desktop() ? `<button type="button" class="ghost icon-only dg-ib" data-dg="wide" aria-pressed="${!!C().wide}" aria-label="${esc(t(C().wide ? 'dg_wide_off' : 'dg_wide'))}" title="${esc(t(C().wide ? 'dg_wide_off' : 'dg_wide'))}">${ico(C().wide ? 'narrow' : 'wide')}</button>` : ''}
+      ${wide ? scoreHtml(host.days()) : ''}
+      ${pchip}
+      <button type="button" class="ghost icon-only dg-ib" data-dg="view" aria-haspopup="true" aria-label="${esc(t('fl_more'))}" title="${esc(t('fl_more'))}">${ico('more')}</button>
       <button type="button" class="primary small dg-add" data-dg="new" aria-label="${esc(t('dg_add'))}">${ico('plus')}<span>${esc(t('dg_add'))}</span></button>
-    </div>
-    ${host.view === 'day' ? stripHtml(host.focus()) : ''}`;
+    </div>`;
   }
   function mainHtml(host, days, mainW) {
-    const view = host.view, dp = disp(view);
-    let body;
-    if (view === 'week' && mainW < 560) body = weekListHtml(host, days);
-    else if (view === 'day' && dp.l === 'lines') body = allDayHtml(host, days) + linesHtml(days[0]);
-    else body = (view === 'week' ? weekHeadHtml(days) : '') + allDayHtml(host, days) + gridHtml(host, days, mainW);
-    return `${missedHtml(host)}<div class="dg-grid-wrap" data-view="${view}">${body}</div>${host.sideNow ? '' : trayHtml(host, days, false)}`;
+    const view = host.view;
+    if (view === 'day') return `${shelfHtml(host, days[0])}<div class="dg-grid-wrap" data-view="day">${allDayHtml(host, days)}${threadHtml(host, days[0])}</div>`;
+    const body = mainW < 560 ? weekListHtml(host, days) : weekHeadHtml(days) + allDayHtml(host, days) + gridHtml(host, days, mainW);
+    return `<div class="dg-grid-wrap" data-view="${view}">${body}</div>${trayHtml(host, days)}`;
   }
 
   /* ---------- The form (one for blocks and events) ---------- */
@@ -774,6 +903,11 @@
       <label class="sw auto" title="${esc(t('ev_color_auto'))}"><input type="radio" name="color" value="" ${d.color ? '' : 'checked'}><i style="--c:${blk ? 'var(--accent)' : `var(--ev-${autoSlot})`}"></i><span>${esc(t('ev_color_auto'))}</span></label>
       ${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<label class="sw"><input type="radio" name="color" value="${n}" ${d.color === n ? 'checked' : ''} aria-label="${esc(t('ev_color'))} ${n}"><i style="--c:var(--ev-${n})"></i></label>`).join('')}
     </fieldset>`;
+    // 3.121: Repeat is the seven days, always in view, with the line that says when it comes back
+    const repDays = d.rep === 'no' ? [] : d.days;
+    const rep7 = blk ? `<fieldset class="dg-rep7"><legend class="label">${esc(t('dg_rep'))}</legend>
+      <div class="dg-days">${[1, 2, 3, 4, 5, 6, 0].map(n => `<label><input type="checkbox" name="rday" value="${n}" ${repDays.includes(n) ? 'checked' : ''}><span>${esc(new Date(2024, 0, n || 7).toLocaleDateString(loc(), { weekday: 'narrow' }))}</span></label>`).join('')}</div>
+      <small class="hint dg-rsent">${esc(ML.repeatSentence ? ML.repeatSentence(repDays) : '')}</small></fieldset>` : '';
     const tasks = blk ? `<datalist id="dg-tasklist">${ML.orderedOpen().map(x => `<option value="${esc(ML.titleOf(x))}"></option>`).join('')}</datalist>` : '';
     return `<form class="dg-ed" id="dg-ed" autocomplete="off" data-kind="${d.kind}">
       <div class="dg-ed-top">
@@ -791,15 +925,12 @@
       </div>
       <div class="dg-durs" ${d.allday ? 'hidden' : ''}>${durs.map(m => `<button type="button" data-dur="${m}" aria-pressed="${d.e - d.s === m}">${fmtMins(m)}</button>`).join('')}</div>
       ${compact ? sw : ''}
+      ${rep7}
       ${compact ? `<details class="dg-ed-more" ${C().edMore ? 'open' : ''}><summary>${esc(t('dg_more'))}</summary>` : ''}
       <label class="dg-ed-date"><span>${esc(t('dg_date'))}</span><input type="date" name="date" value="${esc(d.date)}" required></label>
       ${compact ? '' : sw}
       ${blk ? `<label class="opt dg-check"><input type="checkbox" name="check" ${d.check ? 'checked' : ''}> <span>${esc(t('dg_check'))}</span><small class="hint">${esc(t('dg_check_hint'))}</small></label>
-      <fieldset class="dg-rep"><legend class="label">${esc(t('dg_rep'))}</legend>
-        <div class="dg-seg">${['no', 'daily', 'days'].map(v => `<label><input type="radio" name="rep" value="${v}" ${d.rep === v ? 'checked' : ''}><span>${esc(t('dg_rep_' + v))}</span></label>`).join('')}</div>
-        ${d.rep === 'days' ? `<div class="dg-days">${[1, 2, 3, 4, 5, 6, 0].map(n => `<label><input type="checkbox" name="rday" value="${n}" ${d.days.includes(n) ? 'checked' : ''}><span>${esc(new Date(2024, 0, n || 7).toLocaleDateString(loc(), { weekday: 'narrow' }))}</span></label>`).join('')}</div>` : ''}
-        ${d.rep !== 'no' ? `<label class="dg-ed-date"><span>${esc(t('dg_rep_until'))}</span><input type="date" name="until" value="${esc(d.until)}" min="${esc(d.date)}"></label>` : ''}
-      </fieldset>` : ''}
+        ${d.rep !== 'no' ? `<label class="dg-ed-date"><span>${esc(t('dg_rep_until'))}</span><input type="date" name="until" value="${esc(d.until)}" min="${esc(d.date)}"></label>` : ''}` : ''}
       ${compact ? '' : `<details class="dg-ed-more" ${C().edMore ? 'open' : ''}><summary>${esc(t('dg_more'))}</summary>`}
         ${blk ? '' : `<div class="t-edit-row">
           <label><span>${esc(t('ev_cat'))}</span><select name="cat">${opt(Object.keys(ML.CATS), d.cat, 'cat_')}</select></label>
@@ -828,7 +959,7 @@
     return sheet;
   }
   function renderSheet() {
-    const host = activeHost(), inSide = host && host.sideNow;
+    const host = activeHost(), inSide = host && (host.sideNow || host.view === 'day'); // the Day keeps its form in the thread or its panel
     const s = sheetEl();
     if (!ed || inSide) { if (!s.hidden) { s.hidden = true; s.dataset.sig = ''; s.querySelector('.dg-sheet-card').innerHTML = ''; } return; }
     const pop = !isPhone(); // 3.116: on a computer the form is a bubble beside the block, the grid stays usable
@@ -872,6 +1003,13 @@
   addEventListener('scroll', () => placePop(), { capture: true, passive: true });
   addEventListener('resize', () => placePop());
   // A press outside the bubble closes it (the grid and the Lines list handle their own presses); a new item with a title stays
+  // 3.121: the same for the form open in the thread (a press elsewhere than the form, an item, a menu or a gap)
+  document.addEventListener('pointerdown', e => {
+    const host = activeHost(), tg = e.target; if (!ed || !tg.closest || !inlineEd(host) || !document.querySelector('.fl-edbox')) return;
+    if (tg.closest('.fl-edbox, .dg-lines .dg-it, [data-free], [data-flcard], .pl-pop, .dg-pop, .toast, #toasts') || (menu && menu.contains(tg))) return;
+    if (ed.mode === 'new') { const f = document.querySelector('#dg-ed [name=title]'); if (f && f.value.trim()) return; }
+    closeEditor();
+  }, true);
   document.addEventListener('pointerdown', e => {
     const s = sheet; if (!s || s.hidden || !s.classList.contains('pop') || !ed) return;
     const tg = e.target; if (!tg.closest) return;
@@ -893,22 +1031,26 @@
     const host = hosts[name], el = host && host.el(); if (!el) return;
     const days = host.days();
     const w = el.clientWidth || el.parentElement && el.parentElement.clientWidth || Math.min(innerWidth, 420);
-    const sideW = 300, minMain = host.view === 'day' ? 340 : 600;
-    host.wideNow = !isPhone() && w - sideW - 14 >= minMain;
-    host.sideNow = host.wideNow && (!C().sideOff || !!ed); // the panel can be hidden (it comes back for the form)
+    // 3.121: the Day is the thread with « Next » beside it (or the form, in side panel mode); the Week shows the
+    // panel only for the form, in side panel mode
+    const sideW = 300, day = host.view === 'day';
+    host.wideNow = !isPhone() && w >= (day ? 640 : 300 + 14 + 600);
+    host.sideNow = !day && host.wideNow && edSide() && !!ed;
+    const daySide = day && host.wideNow && edSide() && !!ed;
     const mainW = host.sideNow ? w - sideW - 14 : w;
     const y0 = (document.scrollingElement || document.documentElement).scrollTop;
     const prev = el.querySelector('.dg-scroll');
     if (prev) scrollMem[name] = { key: prev.dataset.key, top: prev.scrollTop };
-    if (opts.mainOnly && el.querySelector('.dg-main')) {
+    if (opts.mainOnly && !day && el.querySelector('.dg-main')) {
       el.querySelector('.dg-headwrap').innerHTML = headHtml(host, host.wideNow);
       el.querySelector('.dg-main').innerHTML = mainHtml(host, days, mainW);
     } else {
-      el.innerHTML = `<div class="dg-host" data-host="${name}">
+      el.innerHTML = `<div class="dg-host ${day ? 'fl' : ''}" data-host="${name}">
         <div class="dg-headwrap">${headHtml(host, host.wideNow)}</div>
-        <div class="dg-wrap ${host.sideNow ? 'wide' : ''}">
+        <div class="dg-wrap ${host.sideNow ? 'wide' : ''} ${day && host.wideNow ? 'fl-cols' : ''}">
           <div class="dg-main">${mainHtml(host, days, mainW)}</div>
-          ${host.sideNow ? `<aside class="dg-side">${ed ? editorHtml() : trayHtml(host, days, true)}</aside>` : ''}
+          ${host.sideNow ? `<aside class="dg-side">${editorHtml()}</aside>` : ''}
+          ${day ? `<aside class="fl-next ${daySide ? 'dg-side' : ''}">${daySide ? editorHtml() : nextHtml(host)}</aside>` : ''}
         </div>
         ${host.after ? host.after() : ''}
       </div>`;
@@ -983,9 +1125,10 @@
       cat: v('cat'), repeat: v('repeat'), remind: v('remind') != null ? +v('remind') : null, notes: v('notes') != null ? String(v('notes')).trim() : null,
       color: f.querySelector('[name=color]:checked') ? +f.querySelector('[name=color]:checked').value || null : null,
       check: f.elements.check ? f.elements.check.checked : null,
-      rep: f.querySelector('[name=rep]:checked') ? f.querySelector('[name=rep]:checked').value : null,
+      rep: f.querySelector('.dg-rep7') ? repOf([...f.querySelectorAll('[name=rday]:checked')].length) : null,
       days: [...f.querySelectorAll('[name=rday]:checked')].map(x => +x.value), until: v('until') };
   }
+  const repOf = n => !n ? 'no' : n === 7 ? 'daily' : 'days';
   function applyForm(f, field) {
     const d = readForm(f);
     let s = d.s, e = d.e;
@@ -997,7 +1140,7 @@
       if (s != null) ed.s = s; if (e != null) ed.e = e;
       if (d.rep) { ed.rep = d.rep; if (f.querySelector('[name=rday]')) ed.days = d.days; ed.until = d.until || ''; }
       syncTimeUi(f, ed.s, ed.e);
-      if (field === 'rep') { edVer++; renderActive(); }
+      if (field === 'rday') { const rs = f.querySelector('.dg-rsent'); if (rs && ML.repeatSentence) rs.textContent = ML.repeatSentence(d.days); }
       return;
     }
     if (ed.kind === 'blk' && (field === 'rep' || field === 'rday' || field === 'until')) {
@@ -1032,7 +1175,13 @@
     }
     save();
     clearTimeout(edTimer);
-    edTimer = setTimeout(() => { emit('blocks'); emit('events'); if (ML.scheduleReminders) ML.scheduleReminders(); const h = activeHost(); if (h) render(h.name, { mainOnly: field !== 'check' }); }, field === 'title' || field === 'notes' ? 350 : 0);
+    edTimer = setTimeout(() => {
+      emit('blocks'); emit('events'); if (ML.scheduleReminders) ML.scheduleReminders();
+      const h = activeHost(); if (!h) return;
+      // 3.121: the form inside the thread is the block itself; typing its title redraws nothing, other changes keep the focus
+      if (h.view === 'day') { if (field !== 'title' && field !== 'notes') ML.keepInputs(h.el(), () => render(h.name)); return; }
+      render(h.name, { mainOnly: field !== 'check' });
+    }, field === 'title' || field === 'notes' ? 350 : 0);
   }
   function syncTimeUi(f, s, e) {
     if (s == null) return;
@@ -1063,12 +1212,14 @@
     C().kind = ed.kind;
     if (ed.kind === 'blk') {
       const repOn = ed.rep && ed.rep !== 'no';
-      const match = !repOn && ML.orderedOpen().find(x => ML.titleOf(x) === d.title);
+      const match = ML.orderedOpen().find(x => ML.titleOf(x) === d.title);
       const b = addBlock(k, s, e2 - s, match ? match.id : null, match ? null : d.title); b.color = d.color;
       if (d.check === false) b.check = false;
       if (repOn) { // a repeating block: its rule, and this first block takes the rule's id for the day
         const days = ed.rep === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : (ed.days && ed.days.length ? ed.days : [parseDay(k).getDay()]);
-        const r = { id: uid(), title: d.title, start: b.start, mins: b.mins, days, from: k, until: ed.until || null, color: b.color || null, skip: [] };
+        // 3.121: the block of an open task makes that task repeat on the same days
+        if (match) { syncing = true; ML.setTaskRepeat(match, days); syncing = false; }
+        const r = { id: uid(), title: match ? null : d.title, taskId: match ? match.id : null, start: b.start, mins: b.mins, days, from: k, until: ed.until || null, color: b.color || null, skip: [] };
         if (b.check === false) r.check = false;
         RULES().push(r);
         b.rule = r.id;
@@ -1109,18 +1260,25 @@
   // 3.114 (V1 of proposals/today-plan): one row per setting, its value on the right; a tap opens its choices under it,
   // one row at a time. The parts to show are switches; the day templates open in their own row.
   let vOpen = null;
+  // 3.121 (Plan v3): the ⋯ menu. Three settings (Hours, the edit window, day templates) and the ways out
+  // (Auto-plan, All tasks, Lists). Density, Layout and the Show switches are gone.
   function viewMenuHtml(view) {
-    const dp = disp(view), [hf, ht] = myHours();
-    const lab = (key, v) => t(`dg_${key}_${v}`) + (key === 'h' && v === 'mine' ? ` · ${hf}–${ht % 24 || 24}` : '');
-    const seg = (key, vals) => `<div class="seg-toggle dg-vseg" role="group" aria-label="${esc(t({ d: 'dg_density', h: 'dg_hours', l: 'dg_layout' }[key]))}">${vals.map(v => `<button type="button" data-dv="${key}:${v}" aria-pressed="${dp[key] === v}">${esc(lab(key, v))}</button>`).join('')}</div>`;
+    const dp = disp(view), [hf, ht] = myHours(), ep = C().edPlace === 'side' ? 'side' : 'pop';
     const CAR = d => `<svg class="dg-vcar" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
     const row = (key, label, value, body) => `<button type="button" class="dg-vrow" data-vopen="${key}" aria-expanded="${vOpen === key}"><span>${esc(label)}</span><small>${esc(value)}</small>${CAR(vOpen === key ? 'M6 9l6 6 6-6' : 'M9 6l6 6-6 6')}</button>${vOpen === key ? body : ''}`;
-    const show = (view === 'day' ? ['strip', 'miss', 'tray'] : ['tray']).map(w => `<button type="button" class="dg-vrow dg-vsw" data-showp="${w}" role="switch" aria-checked="${!hid(w)}"><span>${esc(t('dg_show_' + w))}</span><i class="dg-sw" aria-hidden="true"></i></button>`).join('');
-    const vals = { d: ['compact', 'normal', 'large'], h: ['24', 'mine', 'auto'], l: ['grid', 'lines'] };
-    return `<div class="dg-vmenu"><div class="dg-vhd"><b>${esc(t('dg_view'))}</b><small>${esc(t(view === 'day' ? 'dg_v_day' : 'dg_v_week'))}</small></div>${show}
-      ${dp.l === 'lines' ? '' /* 3.99.2: density does nothing in the Lines layout */ : row('d', t('dg_density'), lab('d', dp.d), seg('d', vals.d))}
-      ${row('h', t('dg_hours'), t(`dg_h_${dp.h}`), seg('h', vals.h))}
-      ${view === 'day' ? row('l', t('dg_layout'), lab('l', dp.l), seg('l', vals.l)) + row('tpl', t('dg_tpls'), String(TPLS().length), tplMenuHtml()) : ''}</div>`;
+    const seg = (key, vals, cur, lab) => `<div class="seg-toggle dg-vseg" role="group">${vals.map(v => `<button type="button" data-dv="${key}:${v}" aria-pressed="${cur === v}">${esc(lab(v))}</button>`).join('')}</div>`;
+    const hLab = v => v === '24' ? t('dg_h_24') : `${t('dg_h_mine')} · ${hf}–${ht % 24 || 24}`;
+    const eLab = v => t(v === 'side' ? 'fl_e_side' : 'fl_e_pop');
+    const it = (k, label, icon) => `<button type="button" class="pp-it" data-dg2="${k}">${icon ? ico(icon) : ''}<span>${esc(label)}</span></button>`;
+    return `<div class="dg-vmenu">
+      ${row('h', t('dg_hours'), hLab(dp.h), seg('h', ['mine', '24'], dp.h, hLab))}
+      ${desktop() ? row('e', t('fl_edplace'), eLab(ep), seg('e', ['pop', 'side'], ep, eLab)) : ''}
+      ${view === 'day' ? row('tpl', t('dg_tpls'), String(TPLS().length || ''), tplMenuHtml()) : ''}
+      <hr class="pp-sep">
+      ${it('auto', hosts[view === 'day' ? 'day' : 'week'] && hosts[view === 'day' ? 'day' : 'week'].autoLabel ? hosts[view === 'day' ? 'day' : 'week'].autoLabel() : t('auto_plan'))}
+      ${it('list', t('fl_alltasks'))}
+      ${ML.setListsMode ? it('lists', t('fl_lists')) : ''}
+    </div>`;
   }
   function tplMenuHtml() {
     const list = TPLS();
@@ -1168,7 +1326,8 @@
     if (dv && inMenu) {
       const host = activeHost(); if (!host) return;
       const [key, val] = dv.dataset.dv.split(':');
-      setDisp(host.view, key, val); delete scrollMem[host.name];
+      if (key === 'e') { C().edPlace = val === 'side' ? 'side' : 'pop'; ed = null; save(); } else setDisp(host.view, key, val);
+      delete scrollMem[host.name];
       render(host.name); setMenu(viewMenuHtml(host.view)); return;
     }
     const vo = tg.closest('[data-vopen]');
@@ -1227,6 +1386,23 @@
       if (ed && ed.mode === 'new') { ed.e = en; syncTimeUi(f, d.s, en); } else applyForm(f, 'end');
       return;
     }
+    // 3.121: the ⋯ menu's ways out, and « Later · n » under Next
+    const d2 = tg.closest('[data-dg2]');
+    if (d2) {
+      const w = d2.dataset.dg2, h = activeHost(); closeMenu();
+      if (w === 'auto' && h) h.autoPlan();
+      if (w === 'list' || w === 'lists') { if (ML.setListsMode) ML.setListsMode(w === 'lists' ? 'lists' : 'tasks'); if (w === 'list' && S.plan) { S.plan.pview = 'all'; save(); } ML.setTab('plan'); if (ML.renderTasks) ML.renderTasks(); }
+      return;
+    }
+    const fg = tg.closest('[data-flgo]');
+    if (fg) { const b = getB(fg.dataset.flgo); if (b) { ed = null; sel = null; startBlock(b); renderActive(); } return; }
+    const frp = tg.closest('[data-flrp]');
+    if (frp) { const b = getB(frp.dataset.flrp); if (b) { sel = { kind: 'blk', id: b.id, k: b.date }; const it = selItem(); if (it) openMenu(itemMenuHtml(it), 0, 0, frp); } return; }
+    const fc = tg.closest('[data-flcard]');
+    if (fc) { const h = activeHost(), k = h ? h.focus() : today(); if (ML.placeSheet) ML.placeSheet(fc.dataset.flcard, k); else if (!placeTask(k, fc.dataset.flcard)) toast(t('no_slot')); return; }
+    if (tg.closest('[data-flall]')) { C().shelfAll = !C().shelfAll; save(); renderActive(); return; }
+    const ft = tg.closest('[data-fltask]');
+    if (ft) { if (ML.editTask) { ML.setTab('plan'); ML.editTask(ft.dataset.fltask); } return; }
     const host = hostFrom(tg);
     const ck = tg.closest('[data-ck]');
     if (ck) { e.stopPropagation(); toggleDone(ck.dataset.ck); renderActive(); return; }
@@ -1258,8 +1434,7 @@
     else if (k === 'today') { sel = null; host.goToday(); save(); render(host.name); }
     else if (k === 'new') openNew({ at: b.getBoundingClientRect() });
     else if (k === 'view') { if (menu) { closeMenu(); return; } vOpen = null; openMenu(viewMenuHtml(host.view), 0, 0, b); }
-    else if (k === 'wide') { C().wide = !C().wide; save(); applyWide(); render(host.name); }
-    else if (k === 'side') { C().sideOff = !C().sideOff; if (C().sideOff) ed = null; save(); render(host.name); }
+    else if (k === 'proj' && ML.planProjPick) ML.planProjPick(b, () => renderActive());
     else if (k === 'tray') { C().trayOpen = !trayOpen(); save(); render(host.name); }
     else if (k === 'auto') host.autoPlan();
     else if (k === 'timer') { ML.toggleTimer(); render(host.name); }
@@ -1428,7 +1603,32 @@
   }, { passive: false });
   // A finger that held a block: the page must not scroll under it
   document.addEventListener('touchmove', e => { if (ldrag && ldrag.on) e.preventDefault(); }, { passive: false });
-  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest('.dg-lines .dg-it.blk')) e.preventDefault(); });
+  // 3.121: a right-click on a thread item opens its menu (a finger's long press stays the drag)
+  let lastPtr = 'mouse';
+  document.addEventListener('pointerdown', e => { lastPtr = e.pointerType || 'mouse'; }, true);
+  document.addEventListener('contextmenu', e => {
+    const el = e.target.closest && e.target.closest('.dg-lines .dg-it[data-id]'); if (!el) return;
+    e.preventDefault();
+    if (lastPtr !== 'mouse' || (ldrag && ldrag.on)) return;
+    sel = { kind: el.dataset.kind, id: el.dataset.id, k: el.dataset.k }; if (ed && ed.id !== sel.id) ed = null;
+    const found = selItem(); if (found) openMenu(itemMenuHtml(found), e.clientX, e.clientY);
+  });
+  // Tasks dragged from « No time » onto the thread: on a free gap = its start, on an item = the first free time after it
+  document.addEventListener('dragover', e => { const r = e.target.closest && e.target.closest('.fl-thread .dg-lr'); if (r) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; document.querySelectorAll('.fl-thread .drop-gap, .fl-thread .drop-after').forEach(x => x.classList.remove('drop-gap', 'drop-after')); r.classList.add(r.querySelector('[data-free]') ? 'drop-gap' : 'drop-after'); } });
+  document.addEventListener('dragleave', e => { const r = e.target.closest && e.target.closest('.fl-thread .dg-lr'); if (r && !r.contains(e.relatedTarget)) r.classList.remove('drop-gap', 'drop-after'); });
+  document.addEventListener('drop', e => {
+    const r = e.target.closest && e.target.closest('.fl-thread .dg-lr'); if (!r) return;
+    const raw = e.dataTransfer.getData('text/plain') || ''; if (!raw.startsWith('mli-task:')) return;
+    e.preventDefault();
+    const id = raw.slice(9), fr = r.querySelector('[data-free]'), it = r.querySelector('.dg-it[data-id]'), host = activeHost(), k = host ? host.focus() : today();
+    const task = S.tasks.find(x => x.id === id), mins = task ? task.mins || 30 : 30;
+    let at = null;
+    if (fr) at = +fr.dataset.free.split('|')[1];
+    else if (it) { const i = itemsOn(k).find(x => x.id === it.dataset.id); if (i) at = nextFree(k, i.e, mins, DAY); }
+    if (at == null) { if (!placeTask(k, id)) toast(t('no_slot')); return; }
+    if (task && task.repeat && ML.placeTaskAt) { ML.placeTaskAt(task, k, at); return; }
+    placeTask(k, id, at);
+  });
   function lEnd(drop) {
     const d = ldrag; ldrag = null; if (!d) return;
     clearTimeout(d.timer);
@@ -1490,7 +1690,7 @@
 
   /* ---------- Full width (P4): the timer column folds into the grid's header ---------- */
   function applyWide() {
-    const on = !!C().wide && desktop() && (S.tab === 'day' || S.tab === 'cal');
+    const on = false; // 3.121: the calendar's full width is gone (C().wide is left in old saves, unused)
     document.documentElement.classList.toggle('dg-wide', on);
   }
   on('tab', () => { sel = null; ed = null; closeMenu(); applyWide(); renderSheet(); });

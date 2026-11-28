@@ -213,13 +213,20 @@
     mins: cur => [15, 25, 30, 40, 45, 60, 90, 120, 180].map(m => item(m, esc(fmtMins(m)), cur === m)).join('')
       + `<form class="pp-form" data-pk="mins"><input type="text" inputmode="text" maxlength="8" placeholder="${esc(t('pl_m_custom'))}" aria-label="${esc(t('pl_m_custom'))}"><button type="submit" class="small">${esc(t('pl_ok'))}</button></form>`,
     pri: cur => ['high', 'med'].map(p => item(p, esc(t('pri_' + p)), (cur === 'high' ? 'high' : 'med') === p, '', `<i class="pp-pri p-${p}"></i>`)).join(''),
-    // cur: { repeat, days }. The day buttons stay open and toggle; picking one switches to "chosen days"
-    repeat: cur => ['', 'daily', 'weekdays', 'weekly'].map(r => item({ r }, esc(r ? t('repeat_' + r) : t('repeat_none')), (cur.repeat || '') === r)).join('')
-      + `<div class="pp-days" role="group" aria-label="${esc(t('repeat_days'))}"><span>${esc(t('repeat_days'))}</span><div>${ML.WD_ORDER.map(d => { const onx = cur.repeat === 'days' && (cur.days || []).includes(d); return `<button type="button" class="pp-day ${onx ? 'on' : ''}" data-pv="${pv({ day: d })}" data-keep="1" aria-pressed="${onx}" aria-label="${esc(ML.wdName(d, 'long'))}">${esc(ML.wdName(d, 'narrow'))}</button>`; }).join('')}</div></div>`,
+    // 3.121: the seven days only, and a line that says what it does; « Never » clears them
+    repeat: cur => { const on = new Set(ML.repeatDays(cur)); return `<div class="pp-days pp-rep7" role="group" aria-label="${esc(t('repeat'))}"><div>${ML.WD_ORDER.map(d => `<button type="button" class="pp-day ${on.has(d) ? 'on' : ''}" data-pv="${pv({ day: d })}" data-keep="1" aria-pressed="${on.has(d)}" aria-label="${esc(ML.wdName(d, 'long'))}">${esc(ML.wdName(d, 'narrow'))}</button>`).join('')}</div><small class="pp-rsent" aria-live="polite">${esc(ML.repeatSentence([...on]))}</small></div>${item({ r: '' }, esc(t('repeat_none')), !on.size)}`; },
   };
   const dayShort = d => ML.parseDay(d).toLocaleDateString(ML.locale(), { weekday: 'short', day: 'numeric' });
   function openPicker(kind, anchor, cur, apply) { openPop(anchor, `<div class="pp-list pp-${kind}">${PICK[kind](cur)}</div>`, apply); }
   ML.planPicker = openPicker;
+  // The open repeat picker follows the days picked (buttons, its line, « Never »)
+  ML.repPickSync = days => {
+    const pop = document.querySelector('.pl-pop'); if (!pop) return;
+    const set = new Set(days);
+    pop.querySelectorAll('.pp-day').forEach(d => { const onx = set.has(JSON.parse(d.dataset.pv).day); d.classList.toggle('on', onx); d.setAttribute('aria-pressed', onx); });
+    pop.querySelectorAll('.pp-it').forEach(d => d.classList.toggle('on', !set.size && JSON.parse(d.dataset.pv).r === ''));
+    const s = pop.querySelector('.pp-rsent'); if (s) s.textContent = ML.repeatSentence(days);
+  };
 
   /* ---------- Pins: pinned tasks stay on top; the first one is the task of the day ---------- */
   const MAXPIN = 5;
@@ -308,15 +315,14 @@
       return;
     }
     if (k === 'repeat') {
-      openPicker(k, b, e.repeat, (v, btn) => {
-        if (v.day == null) { draft.repeat = v.r; delete draft.days; renderChips(); return; }
-        const days = new Set(draft.repeat === 'days' ? draft.days : []);
+      openPicker(k, b, e.repeat, v => {
+        if (v.day == null) { draft.repeat = ''; delete draft.days; renderChips(); return; }
+        const days = new Set(ML.repeatDays({ repeat: draft.repeat, days: draft.days }));
         days.has(v.day) ? days.delete(v.day) : days.add(v.day);
-        draft.days = [...days]; draft.repeat = days.size ? 'days' : '';
-        pop.querySelectorAll('.pp-day').forEach(d => { const onx = days.has(JSON.parse(d.dataset.pv).day); d.classList.toggle('on', onx); d.setAttribute('aria-pressed', onx); });
-        pop.querySelectorAll('.pp-it').forEach(d => d.classList.toggle('on', !days.size && JSON.parse(d.dataset.pv).r === ''));
+        const n = ML.repeatNorm([...days]); draft.repeat = n.repeat; draft.days = n.days || [];
+        ML.repPickSync([...days]);
         const c = chips.querySelector('[data-qa="repeat"]');
-        if (c) { c.classList.toggle('on', !!days.size); c.textContent = '↻ ' + (days.size ? ML.repeatLabel({ repeat: 'days', days: draft.days }) : t('repeat')); }
+        if (c) { c.classList.toggle('on', !!days.size); c.textContent = '↻ ' + (days.size ? ML.repeatLabel({ repeat: 'days', days: [...days] }) : t('repeat')); }
       });
       return;
     }
@@ -341,11 +347,7 @@
     if (e.due) task.due = e.due; else delete task.due;
     if (e.project) task.project = e.project; else delete task.project;
     if (e.pin) setPin(task, true);
-    if (e.repeat.repeat) {
-      task.repeat = e.repeat.repeat;
-      if (task.repeat === 'days') task.days = e.repeat.days.slice();
-      if (task.repeat === 'weekly') task.wd = (task.due ? ML.parseDay(task.due) : new Date()).getDay();
-    }
+    if (e.repeat.repeat) ML.setTaskRepeat(task, ML.repeatDays(e.repeat));
   };
   // A new task the current view doesn't show (no date in Today, a filter…): say where it went, offer today
   on('task:added', task => {
@@ -474,9 +476,26 @@
   // The project list of a menu: All projects, then each one, counted in the view on screen
   const projItems = () => { const p = P(); return item({ proj: '' }, esc(t('pl_allproj')), !p.proj, String(viewN(null))) + ML.planProjects().map(x => item({ proj: x }, esc(x), p.proj === x, String(viewN(x)), projDot(x))).join(''); };
   // The project filter alone (the chip of the context line)
-  function openProjPick(anchor) {
-    openPop(anchor, `<div class="pp-list">${projItems()}</div>`, r => { if (!r || r.proj === undefined) return; P().proj = r.proj; save(); ML.renderTasks(); });
+  // 3.121 (Plan v3): the projects with work this week first, the others folded; a search field past 8 projects
+  function openProjPick(anchor, after) {
+    const p = P(), all = ML.planProjects(), wk = addDays(today(), 7);
+    const busy = n => n === p.proj || S.tasks.some(x => !x.done && x.project === n && x.due && x.due <= wk)
+      || (S.blocks || []).some(b => b.date >= today() && b.date <= wk && b.taskId && (S.tasks.find(x => x.id === b.taskId) || {}).project === n);
+    const top = all.filter(busy), rest = all.filter(n => !busy(n));
+    const row = x => item({ proj: x }, esc(x), p.proj === x, String(S.tasks.filter(y => !y.done && y.project === x).length || ''), projDot(x));
+    const html = `<div class="pp-list pp-projs">${all.length > 8 ? `<input type="search" class="pp-q" maxlength="40" placeholder="${esc(t('pl_search'))}" aria-label="${esc(t('pl_search'))}">` : ''}
+      ${item({ proj: '' }, esc(t('pl_allproj')), !p.proj)}${top.map(row).join('')}
+      ${rest.length ? (top.length ? `<details class="pp-more"><summary>${esc(t('pl_p_others', { n: rest.length }))}</summary>${rest.map(row).join('')}</details>` : rest.map(row).join('')) : ''}</div>`;
+    openPop(anchor, html, r => { if (!r || r.proj === undefined) return; P().proj = r.proj; save(); ML.renderTasks(); if (after) after(); });
+    const q = document.querySelector('.pl-pop .pp-q');
+    if (q) q.addEventListener('input', () => {
+      const v = q.value.trim().toLowerCase(), box = q.closest('.pl-pop');
+      box.querySelectorAll('.pp-it').forEach(b => { b.hidden = !!v && !b.textContent.toLowerCase().includes(v); });
+      const d = box.querySelector('.pp-more'); if (d && v) d.open = true;
+    });
   }
+  ML.planProjPick = openProjPick;
+  ML.addStrings({ fr: { pl_p_others: '{n} autres' }, en: { pl_p_others: '{n} more' } });
   ML.planMenu = anchor => {
     const p = P(), M = ML.MOODS[S.mood], single = M && M.single && !S.showAll, n = (S.parked || []).length, projs = ML.planProjects();
     if (single && !projs.length && !n) return;
