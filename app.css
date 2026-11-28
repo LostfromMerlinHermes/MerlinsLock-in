@@ -5631,6 +5631,28 @@ html.mnav-on .fc-head > .fc-title { display: none; }
 :root .rd-sw[data-rd-hl="y"] { background: #ffcd40; } :root .rd-sw[data-rd-hl="g"] { background: #60cd87; } :root .rd-sw[data-rd-hl="b"] { background: #6ea0ff; }
 .rd-hlsep { width: 1px; height: 22px; margin: 0 4px; background: var(--line-2); }
 .rd-hlbar .small { white-space: nowrap; }
+/* Reader display (3.125): page looks as CSS on the canvas (--rd-f = brightness and contrast), Dark keeps pictures in colour (.rd-ci), one page or scroll */
+.rd-pages { touch-action: pan-x pan-y; } /* the reader zooms the pages itself (pinch, Ctrl+wheel) */
+.rd-pg canvas.rd-c { filter: var(--rd-f, none); }
+.rd-pg .rd-ci { position: absolute; inset: 0; z-index: 0; filter: var(--rd-fi, none); }
+.rd:not([data-pg="dark"]) .rd-ci { display: none; }
+.rd[data-pg="dark"] .rd-pg { background: #1a1a1a; }
+.rd[data-pg="dark"] .rd-pg canvas.rd-c { filter: invert(.9) hue-rotate(180deg) var(--rd-f, ); }
+.rd[data-pg="dark"] .rd-hl { mix-blend-mode: normal; --hl-y: rgba(255, 205, 64, .3); --hl-g: rgba(96, 205, 135, .28); --hl-b: rgba(110, 160, 255, .32); }
+.rd[data-pg="dark"] .textLayer { opacity: .4; }
+.rd[data-pg="sepia"] .rd-pg { background: #f3e6cc; }
+.rd[data-pg="sepia"] .rd-pg canvas.rd-c { mix-blend-mode: multiply; }
+.rd-single .rd-pg:not(.rd-cur) { display: none; }
+.rd-vmenu { position: fixed; z-index: 95; width: min(300px, calc(100vw - 16px)); display: grid; gap: 10px; padding: 12px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .8); }
+.rd-vmenu[hidden] { display: none; }
+.rd-vrow { display: grid; gap: 4px; }
+.rd-vrow small, .rd-vrange span { color: var(--mist); font-size: var(--t-1); }
+.rd-vrange { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) 3.2em; align-items: center; gap: 8px; }
+.rd-vrange input { width: 100%; min-height: 28px; }
+.rd-vrange output { font-size: var(--t-1); text-align: right; font-variant-numeric: tabular-nums; }
+.rd-vfoot { display: flex; justify-content: flex-end; margin-top: -6px; }
+.rd-vcheck { display: flex; align-items: center; gap: 8px; font-size: var(--t-1); cursor: pointer; }
+.rd-tools [data-rd-view][aria-expanded="true"] { color: var(--accent); }
 .rd-csheet { position: fixed; z-index: 97; display: grid; gap: 10px; padding: 12px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .8); max-height: 70vh; overflow: auto; }
 .rd:not(.wide) .rd-csheet { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
 .rd-chead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

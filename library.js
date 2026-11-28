@@ -535,7 +535,8 @@
   document.body.appendChild(rd);
   const htmlEl = document.documentElement, ICO = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const wide = () => innerWidth >= 900;
-  let cur = null, pane = 'doc', side = 'notes', release = null, from = null, url = null, pdfDoc = null, pdfMode = '', lastSel = '', obs = null, pageObs = null, zoomBase = 1, cardDraft = null, renderTok = 0;
+  let cur = null, pane = 'doc', side = 'notes', release = null, from = null, url = null, pdfDoc = null, pdfMode = '', lastSel = '', obs = null, pageObs = null, zoomBase = 1, cardDraft = null, renderTok = 0, vmenu = false;
+  const imgCache = new Map(); // page number → where it draws pictures (Dark keeps their colours)
   const isSheet = () => cur && cur.kind === 'sheet';
 
   ML.libCount = () => (docs ? docs.length : 0);
@@ -556,7 +557,7 @@
     const d = (docs || []).find(x => x.id === id); if (!d) return;
     if (cur) closeReader(true);
     cur = d; pane = 'doc'; side = 'notes'; lastSel = ''; cardDraft = null; sel = null; sheetSt = null;
-    if (page) d.page = page;
+    if (page) { d.page = page; d.at = null; }
     d.opened = Date.now(); saveDocSoon(d);
     from = document.activeElement;
     rd.hidden = false; htmlEl.classList.add('rd-on', 'app-covered');
@@ -580,7 +581,7 @@
     if (obs) obs.disconnect(); if (pageObs) pageObs.disconnect(); obs = pageObs = null;
     if (pdfDoc) { try { pdfDoc.destroy(); } catch (e) {} pdfDoc = null; }
     if (url) { URL.revokeObjectURL(url); url = null; }
-    pdfMode = '';
+    pdfMode = ''; imgCache.clear(); vmenu = false;
   }
   const timerHtml = () => {
     const run = ML.running && ML.running(), rem = ML.remainingNow ? ML.remainingNow() : 0, started = run || rem < (S.total || 0) - .5;
@@ -613,7 +614,9 @@
           <div class="rd-sidebody" id="rd-sidebody">${sideHtml(W ? side : pane)}</div>
         </aside>
       </div>
-      <div class="rd-hlbar" id="rd-hlbar" role="toolbar" hidden></div><div class="rd-csheet" id="rd-csheet" role="dialog" hidden></div>`;
+      <div class="rd-hlbar" id="rd-hlbar" role="toolbar" hidden></div><div class="rd-csheet" id="rd-csheet" role="dialog" hidden></div>
+      <div class="rd-vmenu" id="rd-vmenu" role="dialog" aria-label="${esc(t('rd_view'))}" hidden></div>`;
+    vmenu = false; applyLook();
   }
   function toolsHtml() {
     const d = cur; if (isSheet()) return '';
@@ -623,7 +626,8 @@
         <button type="button" class="ghost icon-only" data-rd-go="1" aria-label="${esc(t('rd_next'))}">${ICO('M6 9l6 6 6-6')}</button>` : ''}
       ${pdf || d.kind === 'image' ? `<button type="button" class="ghost icon-only" data-rd-zoom="-1" aria-label="${esc(t('rd_zoom_out'))}">${ICO('M5 12h14')}</button>
         <button type="button" class="ghost rd-fit" data-rd-zoom="0">${Math.round((d.zoom || 1) * 100)} %</button>
-        <button type="button" class="ghost icon-only" data-rd-zoom="1" aria-label="${esc(t('rd_zoom_in'))}">${ICO('M12 5v14M5 12h14')}</button>` : ''}`;
+        <button type="button" class="ghost icon-only" data-rd-zoom="1" aria-label="${esc(t('rd_zoom_in'))}">${ICO('M12 5v14M5 12h14')}</button>` : ''}
+      ${pdf ? `<button type="button" class="ghost icon-only" data-rd-view aria-haspopup="dialog" aria-expanded="${vmenu}" aria-label="${esc(t('rd_view'))}" title="${esc(t('rd_view'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" style="fill:currentColor"/></svg></button>` : ''}`;
   }
   const refreshTools = () => { const el = $('rd-tools'); if (el) el.innerHTML = toolsHtml(); };
 
@@ -671,13 +675,14 @@
     const box = $('rd-doc'), d = cur, pdf = pdfDoc;
     box.innerHTML = '<div class="rd-scroll rd-pages" id="rd-scroll"></div>';
     const sc = $('rd-scroll');
+    sc.classList.toggle('rd-single', single());
     const p1 = await pdf.getPage(1); if (tok !== renderTok) return;
     const vp1 = p1.getViewport({ scale: 1 });
-    zoomBase = Math.max(120, sc.clientWidth - 16) / vp1.width;
+    zoomBase = fitScale(sc, vp1.width, vp1.height, d);
     const scale = zoomBase * (d.zoom || 1);
     const frag = document.createDocumentFragment();
     for (let i = 1; i <= pdf.numPages; i++) {
-      const f = document.createElement('div'); f.className = 'rd-pg'; f.dataset.p = i;
+      const f = document.createElement('div'); f.className = 'rd-pg'; f.dataset.p = i; f._w1 = vp1.width; f._h1 = vp1.height;
       f.style.width = Math.floor(vp1.width * scale) + 'px'; f.style.height = Math.floor(vp1.height * scale) + 'px';
       frag.appendChild(f);
     }
@@ -690,30 +695,41 @@
       if (best && cur) { cur.page = +best.target.dataset.p; saveDocSoon(cur); const inp = $('rd-page'); if (inp && document.activeElement !== inp) inp.value = cur.page; }
     }, { root: sc, threshold: [.3, .6] });
     sc.querySelectorAll('.rd-pg').forEach(f => { obs.observe(f); pageObs.observe(f); });
-    goPage(d.page || 1, true);
+    // back where the reader left this document: the page at the top of the view, how far into it, how far right
+    const at = d.at && d.at.p ? d.at : { p: d.page || 1, y: 0, x: 0 };
+    goPage(at.p, true, at.y);
+    if (at.x) sc.scrollLeft = at.x * (sc.scrollWidth - sc.clientWidth);
   }
-  function goPage(n, instant) {
+  const topOf = (sc, f) => f.offsetTop - sc.offsetTop;
+  function goPage(n, instant, y) {
     const sc = $('rd-scroll'), max = pdfDoc ? pdfDoc.numPages : 1; if (!sc) return;
     n = Math.max(1, Math.min(max, n || 1));
     const f = sc.querySelector(`.rd-pg[data-p="${n}"]`); if (!f) return;
-    sc.scrollTo({ top: f.offsetTop - sc.offsetTop - 6, behavior: instant || ML.reducedMotion() ? 'auto' : 'smooth' });
+    if (single()) { sc.querySelectorAll('.rd-pg.rd-cur').forEach(x => { if (x !== f) x.classList.remove('rd-cur'); }); f.classList.add('rd-cur'); }
+    sc.scrollTo({ top: topOf(sc, f) + (y ? y * f.offsetHeight : -6), behavior: instant || single() || ML.reducedMotion() ? 'auto' : 'smooth' });
     if (cur) { cur.page = n; saveDocSoon(cur); }
     const inp = $('rd-page'); if (inp) inp.value = n;
   }
-  async function paintPage(f, tok) {
-    if (f.dataset.on || !pdfDoc) return;
+  // again: the page is drawn anew at the current scale (after a zoom); the old drawing stays until the new one is ready
+  async function paintPage(f, tok, again) {
+    if ((f.dataset.on && !again) || !pdfDoc) return;
     f.dataset.on = '1';
+    const gen = f._gen = (f._gen || 0) + 1, live = () => tok === renderTok && f.isConnected && f.dataset.on && f._gen === gen;
+    if (f._task) { try { f._task.cancel(); } catch (e) {} f._task = null; }
     try {
-      const page = await pdfDoc.getPage(+f.dataset.p); if (tok !== renderTok || !f.isConnected || !f.dataset.on) return;
+      const page = await pdfDoc.getPage(+f.dataset.p); if (!live()) return;
       const sc = $('rd-scroll'), scale = +sc.dataset.scale, vp = page.getViewport({ scale });
+      f._w1 = vp.width / scale; f._h1 = vp.height / scale;
       f.style.width = Math.floor(vp.width) + 'px'; f.style.height = Math.floor(vp.height) + 'px';
       const dpr = Math.min(2, window.devicePixelRatio || 1), c = document.createElement('canvas');
-      c.width = Math.floor(vp.width * dpr); c.height = Math.floor(vp.height * dpr);
-      f.appendChild(c);
+      c.className = 'rd-c'; c.width = Math.floor(vp.width * dpr); c.height = Math.floor(vp.height * dpr);
+      if (!again) f.appendChild(c);
       const task = page.render({ canvasContext: c.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null });
       f._task = task;
       await task.promise;
-      if (tok !== renderTok || !f.isConnected || !f.dataset.on) return;
+      if (!live()) return;
+      f._task = null;
+      if (again) { f.querySelectorAll('canvas, .textLayer').forEach(x => { if (x.tagName === 'CANVAS') x.width = x.height = 0; x.remove(); }); f.insertBefore(c, f.firstChild); }
       const layer = document.createElement('div'); layer.className = 'textLayer'; layer.style.setProperty('--scale-factor', scale);
       f.appendChild(layer);
       const { lib } = await pdfLib();
@@ -722,7 +738,7 @@
       // end-of-content sentinel that covers the layer while the mouse is down, so the selection ends where the pointer is.
       const end = document.createElement('div'); end.className = 'endOfContent'; layer.appendChild(end);
       layer.addEventListener('mousedown', () => { end.classList.add('active'); addEventListener('mouseup', () => end.classList.remove('active'), { once: true }); });
-      paintMarks(f);
+      paintMarks(f); paintImages(f);
     } catch (e) { /* a cancelled paint, or a damaged page */ }
   }
   function unpaintPage(f) {
@@ -732,12 +748,11 @@
     f.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; });
     f.innerHTML = '';
   }
-  async function zoom(dir) {
+  function zoom(dir) {
     const d = cur; if (!d) return;
-    d.zoom = dir === 0 ? 1 : Math.max(.5, Math.min(4, Math.round(((d.zoom || 1) + dir * .25) * 100) / 100));
-    saveDocSoon(d);
-    if (d.kind === 'image') { applyImageZoom(); refreshTools(); return; }
-    if (pdfMode === 'js') { const page = d.page; renderTok++; await layoutPdf(renderTok); goPage(page, true); refreshTools(); }
+    const z = dir === 0 ? 1 : Math.max(.5, Math.min(4, Math.round(((d.zoom || 1) + dir * .25) * 100) / 100));
+    if (d.kind === 'image') { d.zoom = z; saveDocSoon(d); applyImageZoom(); refreshTools(); return; }
+    if (pdfMode === 'js') zoomTo(z);
   }
 
   /* ---------- Notes and cards ---------- */
@@ -952,6 +967,197 @@
       <div class="rd-mrow"><small>${esc(t(m.card ? 'rd_m_done' : 'rd_m_todo'))}</small><button type="button" class="icon-btn" data-rd-mdel="${m.id}" aria-label="${esc(t('rd_m_del'))}" title="${esc(t('rd_m_del'))}">${ICO('M6 6l12 12M18 6L6 18')}</button><button type="button" class="small" data-rd-mcard="${m.id}">${esc(t('rd_m_card'))}</button></div></li>`).join('')}</ul>`;
   }
 
+  /* ---------- Display (3.125): page White / Dark / Sepia, brightness and contrast, Fit width or Fit page, pinch and
+     Ctrl+wheel zoom, one page or scroll. The choices live in S.lib.view (they sync); zoom, fit and the place in the
+     document stay with each document (d.zoom, d.fit, d.at { p, y, x }). The looks are CSS on the page canvas, so a switch
+     is instant. Dark inverts the canvas; the pictures found in the page's drawing operations are copied back on top with
+     their real colours, unless they are grey and mostly white (a scan or a line drawing reads better inverted, like text). */
+  ML.addStrings({
+    fr: { rd_view: 'Affichage', rd_pg: 'Page', rd_pg_white: 'Blanc', rd_pg_dark: 'Sombre', rd_pg_sepia: 'Sépia', rd_bri: 'Luminosité', rd_con: 'Contraste', rd_vreset: 'Réinitialiser',
+      rd_fit_h: 'Ajuster', rd_fit_w: 'Largeur', rd_fit_p: 'Page entière', rd_flow: 'Vue', rd_flow_1: 'Une page', rd_flow_s: 'Défilement', rd_follow: 'Sombre dans les mondes sombres' },
+    en: { rd_view: 'Display', rd_pg: 'Page', rd_pg_white: 'White', rd_pg_dark: 'Dark', rd_pg_sepia: 'Sepia', rd_bri: 'Brightness', rd_con: 'Contrast', rd_vreset: 'Reset',
+      rd_fit_h: 'Fit', rd_fit_w: 'Fit width', rd_fit_p: 'Fit page', rd_flow: 'View', rd_flow_1: 'One page', rd_flow_s: 'Scroll', rd_follow: 'Dark in dark worlds' },
+  });
+  const V = () => { const l = L(); if (!l.view || typeof l.view !== 'object') l.view = {}; return l.view; };
+  // Follow the world (off by default): Dark in every dark world, White under a light skin
+  const pageMode = () => { const v = V(); if (v.follow) return htmlEl.dataset.light ? 'white' : 'dark'; return ['white', 'dark', 'sepia'].includes(v.page) ? v.page : 'white'; };
+  const fitOf = d => (d.fit === 'page' || d.fit === 'width' ? d.fit : V().fit === 'page' ? 'page' : 'width');
+  const single = () => V().flow === 'single';
+  function fitScale(sc, w1, h1, d) {
+    const W = Math.max(120, sc.clientWidth - 16), H = Math.max(120, sc.clientHeight - 16);
+    return fitOf(d) === 'page' ? Math.min(W / w1, H / h1) : W / w1;
+  }
+  function applyLook() {
+    if (!cur) return;
+    const v = V(), pg = pageMode(), b = (+v.bri || 100) / 100, c = (+v.con || 100) / 100;
+    rd.dataset.pg = pg;
+    const f = [b !== 1 ? `brightness(${b})` : '', c !== 1 ? `contrast(${c})` : ''].filter(Boolean).join(' ');
+    if (f) rd.style.setProperty('--rd-f', f); else rd.style.removeProperty('--rd-f');
+    if (b !== 1) rd.style.setProperty('--rd-fi', `brightness(${b})`); else rd.style.removeProperty('--rd-fi');
+    if (pg === 'dark') rd.querySelectorAll('.rd-pg[data-on]').forEach(paintImages);
+  }
+  new MutationObserver(() => { if (cur && V().follow) { applyLook(); refreshMenu(); } }).observe(htmlEl, { attributes: true, attributeFilter: ['data-light'] });
+
+  // Where a page draws its pictures, as fractions of the page, read from pdf.js's list of drawing operations
+  async function imageRects(page) {
+    const { lib } = await pdfLib(), O = lib.OPS, ops = await page.getOperatorList(), vp = page.getViewport({ scale: 1 });
+    const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+    const six = x => x && x.length === 6, out = [], st = [];
+    let m = Array.from(vp.transform);
+    const add = t => { // a picture fills the unit square of the current transform
+      const xs = [t[4], t[0] + t[4], t[2] + t[4], t[0] + t[2] + t[4]], ys = [t[5], t[1] + t[5], t[3] + t[5], t[1] + t[3] + t[5]];
+      const x0 = Math.max(0, Math.min(...xs) / vp.width), x1 = Math.min(1, Math.max(...xs) / vp.width), y0 = Math.max(0, Math.min(...ys) / vp.height), y1 = Math.min(1, Math.max(...ys) / vp.height);
+      if (x1 - x0 > .01 && y1 - y0 > .01 && out.length < 200) out.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    };
+    const fns = ops.fnArray, args = ops.argsArray;
+    for (let i = 0; i < fns.length; i++) {
+      const fn = fns[i], a = args[i];
+      if (fn === O.save) st.push(m);
+      else if (fn === O.restore) m = st.pop() || m;
+      else if (fn === O.transform) m = mul(m, a);
+      else if (fn === O.paintFormXObjectBegin) { st.push(m); if (a && six(a[0])) m = mul(m, a[0]); }
+      else if (fn === O.beginGroup) { st.push(m); if (a && a[0] && six(a[0].matrix)) m = mul(m, a[0].matrix); }
+      else if (fn === O.beginAnnotation) { st.push(m); if (a && six(a[2])) m = mul(m, a[2]); if (a && six(a[3])) m = mul(m, a[3]); }
+      else if (fn === O.paintFormXObjectEnd || fn === O.endGroup || fn === O.endAnnotation) m = st.pop() || m;
+      else if (fn === O.paintImageXObject || fn === O.paintInlineImageXObject || fn === O.paintJpegXObject) add(m);
+      else if (fn === O.paintImageXObjectRepeat && a && a[3]) for (let j = 0; j + 1 < a[3].length && j < 400; j += 2) add(mul(m, [a[1], 0, 0, a[2], a[3][j], a[3][j + 1]]));
+      else if (fn === O.paintInlineImageXObjectGroup && a && a[1]) a[1].forEach(x => { if (x && six(x.transform)) add(mul(m, x.transform)); });
+    }
+    return out;
+  }
+  // A grey picture that is mostly white is a scan or a drawing: it goes dark with the text
+  function keepsColour(c, r) {
+    try {
+      const k = document.createElement('canvas'); k.width = k.height = 40;
+      const x = k.getContext('2d', { willReadFrequently: true });
+      x.drawImage(c, r.x * c.width, r.y * c.height, Math.max(1, r.w * c.width), Math.max(1, r.h * c.height), 0, 0, 40, 40);
+      const px = x.getImageData(0, 0, 40, 40).data, n = px.length / 4; let lum = 0, col = 0;
+      for (let i = 0; i < px.length; i += 4) { const R = px[i], G = px[i + 1], B = px[i + 2]; lum += (R * .3 + G * .59 + B * .11) / 255; if (Math.max(R, G, B) - Math.min(R, G, B) > 40) col++; }
+      return !(lum / n > .72 && col / n < .06);
+    } catch (e) { return true; }
+  }
+  async function paintImages(f) {
+    if (pageMode() !== 'dark' || !pdfDoc || !f.dataset.on) return;
+    const c = f.querySelector('canvas.rd-c'); if (!c || c._img || f._task) return; // f._task: still drawing
+    c._img = 1;
+    const n = +f.dataset.p, doc = pdfDoc;
+    try {
+      let rs = imgCache.get(n);
+      if (!rs) { rs = await imageRects(await doc.getPage(n)); if (doc !== pdfDoc) return; imgCache.set(n, rs); }
+      if (!c.isConnected || !rs.length) return;
+      rs.forEach(r => { if (r.keep == null) r.keep = keepsColour(c, r); });
+      const keep = rs.filter(r => r.keep); if (!keep.length) return;
+      const o = document.createElement('canvas'); o.className = 'rd-ci'; o.width = c.width; o.height = c.height;
+      const x = o.getContext('2d');
+      keep.forEach(r => { const sx = r.x * c.width, sy = r.y * c.height, sw = Math.max(1, r.w * c.width), sh = Math.max(1, r.h * c.height); x.drawImage(c, sx, sy, sw, sh, sx, sy, sw, sh); });
+      c.after(o);
+    } catch (e) { /* the document closed meanwhile */ }
+  }
+
+  // Zooming: the frames (and the text layers, sized by --scale-factor) take the new size at once and the canvases stretch;
+  // the pages are drawn again at the new size a moment after the last step. The point under the fingers or the pointer stays put.
+  let zT = 0, zq = null;
+  function zoomTo(z, ax, ay) {
+    const d = cur, sc = $('rd-scroll'); if (!d || !sc || pdfMode !== 'js') return;
+    z = Math.round(Math.max(.5, Math.min(4, z)) * 1000) / 1000; if (Math.abs(z - (d.zoom || 1)) < .001) return;
+    if (ax == null) { ax = sc.clientWidth / 2; ay = sc.clientHeight / 2; }
+    const sr = sc.getBoundingClientRect(); let a = null;
+    for (const f of sc.querySelectorAll('.rd-pg')) {
+      if (!f.offsetParent) continue;
+      const r = f.getBoundingClientRect(); if (r.bottom < sr.top + ay) continue;
+      a = { f, fx: (sr.left + ax - r.left) / r.width, fy: (sr.top + ay - r.top) / r.height }; break;
+    }
+    const scale = zoomBase * z;
+    sc.querySelectorAll('.rd-pg').forEach(f => {
+      f.style.width = Math.floor(f._w1 * scale) + 'px'; f.style.height = Math.floor(f._h1 * scale) + 'px';
+      const tl = f.querySelector('.textLayer'); if (tl) tl.style.setProperty('--scale-factor', scale);
+    });
+    sc.dataset.scale = scale; d.zoom = z; saveDocSoon(d);
+    if (a) { sc.scrollLeft = a.f.offsetLeft - sc.offsetLeft + a.fx * a.f.offsetWidth - ax; sc.scrollTop = topOf(sc, a.f) + a.fy * a.f.offsetHeight - ay; }
+    const lb = rd.querySelector('.rd-fit'); if (lb) lb.textContent = Math.round(z * 100) + ' %';
+    clearTimeout(zT); zT = setTimeout(() => { const s = $('rd-scroll'); if (s && cur) s.querySelectorAll('.rd-pg[data-on]').forEach(f => paintPage(f, renderTok, true)); }, 220);
+  }
+  const zoomSoon = (z, ax, ay) => { const first = !zq; zq = [z, ax, ay]; if (first) requestAnimationFrame(() => { const q = zq; zq = null; if (q) zoomTo(...q); }); };
+  const zNow = () => (zq ? zq[0] : (cur && cur.zoom) || 1);
+  rd.addEventListener('wheel', e => {
+    if (!e.ctrlKey || !cur || pdfMode !== 'js') return;
+    const sc = $('rd-scroll'); if (!sc || !sc.contains(e.target)) return;
+    e.preventDefault(); // no page zoom: Ctrl+wheel (and a trackpad pinch) zooms the document
+    const r = sc.getBoundingClientRect(), dy = Math.max(-100, Math.min(100, e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY));
+    zoomSoon(zNow() * Math.exp(-dy * .002), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  let pin = null;
+  const tDist = ts => Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY) || 1;
+  rd.addEventListener('touchstart', e => {
+    const sc = $('rd-scroll'); if (!cur || pdfMode !== 'js' || !sc || !sc.contains(e.target) || e.touches.length !== 2) return;
+    pin = { d: tDist(e.touches), z: zNow() };
+  }, { passive: true });
+  rd.addEventListener('touchmove', e => {
+    if (!pin || e.touches.length !== 2) return;
+    e.preventDefault();
+    const r = $('rd-scroll').getBoundingClientRect(), [p, q] = e.touches;
+    zoomSoon(pin.z * tDist(e.touches) / pin.d, (p.clientX + q.clientX) / 2 - r.left, (p.clientY + q.clientY) / 2 - r.top);
+  }, { passive: false });
+  rd.addEventListener('touchend', e => { if (e.touches.length < 2) pin = null; });
+  rd.addEventListener('touchcancel', () => { pin = null; });
+
+  // The place in the document: the page at the top of the view and how far into it
+  let atT = 0;
+  function notePlace() {
+    const sc = $('rd-scroll'); if (!sc || !cur || pdfMode !== 'js') return;
+    const top = sc.scrollTop; let f = null;
+    for (const x of sc.querySelectorAll('.rd-pg')) { if (!x.offsetParent) continue; f = x; if (topOf(sc, x) + x.offsetHeight > top) break; }
+    if (!f) return;
+    const y = Math.max(0, Math.min(1, (top - topOf(sc, f)) / (f.offsetHeight || 1))), xs = sc.scrollWidth - sc.clientWidth;
+    cur.at = { p: +f.dataset.p, y: Math.round(y * 1e4) / 1e4, x: xs > 0 ? Math.round(sc.scrollLeft / xs * 1e3) / 1e3 : 0 };
+    saveDocSoon(cur);
+  }
+  rd.addEventListener('scroll', e => { if (cur && e.target.id === 'rd-scroll' && pdfMode === 'js') { clearTimeout(atT); atT = setTimeout(notePlace, 150); } }, true);
+  const relayout = () => { if (!cur || pdfMode !== 'js') return; notePlace(); renderTok++; return layoutPdf(renderTok).then(refreshTools); };
+
+  // The menu
+  const segH = (attr, now, opts) => `<div class="seg-toggle" role="group">${opts.map(([v, k]) => `<button type="button" data-${attr}="${v}" aria-pressed="${now === v}">${esc(t(k))}</button>`).join('')}</div>`;
+  function menuHtml() {
+    const v = V(), b = +v.bri || 100, c = +v.con || 100;
+    return `<div class="rd-vrow"><small>${esc(t('rd_pg'))}</small>${segH('rd-vpg', pageMode(), [['white', 'rd_pg_white'], ['dark', 'rd_pg_dark'], ['sepia', 'rd_pg_sepia']])}</div>
+      <label class="rd-vrange"><span>${esc(t('rd_bri'))}</span><input type="range" min="50" max="130" step="5" value="${b}" data-rd-vr="bri"><output>${b} %</output></label>
+      <label class="rd-vrange"><span>${esc(t('rd_con'))}</span><input type="range" min="70" max="150" step="5" value="${c}" data-rd-vr="con"><output>${c} %</output></label>
+      <div class="rd-vfoot"><button type="button" class="small ghost" data-rd-vreset ${b === 100 && c === 100 ? 'disabled' : ''}>${esc(t('rd_vreset'))}</button></div>
+      <div class="rd-vrow"><small>${esc(t('rd_fit_h'))}</small>${segH('rd-vfit', fitOf(cur), [['width', 'rd_fit_w'], ['page', 'rd_fit_p']])}</div>
+      <div class="rd-vrow"><small>${esc(t('rd_flow'))}</small>${segH('rd-vflow', single() ? 'single' : 'scroll', [['single', 'rd_flow_1'], ['scroll', 'rd_flow_s']])}</div>
+      <label class="rd-vcheck"><input type="checkbox" data-rd-vfollow ${v.follow ? 'checked' : ''}><span>${esc(t('rd_follow'))}</span></label>`;
+  }
+  function placeMenu() {
+    const m = $('rd-vmenu'), b = rd.querySelector('[data-rd-view]'); if (!m || m.hidden || !b) return;
+    const r = b.getBoundingClientRect(), w = m.offsetWidth;
+    m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
+  }
+  function toggleMenu(open) {
+    const m = $('rd-vmenu'); if (!m) return;
+    vmenu = open == null ? m.hidden : !!open;
+    const b = rd.querySelector('[data-rd-view]'); if (b) b.setAttribute('aria-expanded', vmenu);
+    if (!vmenu) { m.hidden = true; m.innerHTML = ''; return; }
+    m.innerHTML = menuHtml(); m.hidden = false; placeMenu();
+  }
+  function refreshMenu() { const m = $('rd-vmenu'); if (m && !m.hidden) { m.innerHTML = menuHtml(); placeMenu(); } }
+  document.addEventListener('pointerdown', e => { if (vmenu && !(e.target.closest && e.target.closest('#rd-vmenu, [data-rd-view]'))) toggleMenu(false); }, true);
+  rd.addEventListener('click', e => {
+    if (!cur) return;
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-rd-view')) { toggleMenu(); return; }
+    if (b.dataset.rdVpg) { const v = V(); v.page = b.dataset.rdVpg; v.follow = false; save(); applyLook(); refreshMenu(); return; }
+    if (b.hasAttribute('data-rd-vreset')) { const v = V(); v.bri = 100; v.con = 100; save(); applyLook(); refreshMenu(); return; }
+    if (b.dataset.rdVfit) { if (fitOf(cur) !== b.dataset.rdVfit || (cur.zoom || 1) !== 1) { cur.fit = V().fit = b.dataset.rdVfit; cur.zoom = 1; saveDocSoon(cur); save(); relayout(); } refreshMenu(); return; }
+    if (b.dataset.rdVflow) { if ((b.dataset.rdVflow === 'single') !== single()) { V().flow = b.dataset.rdVflow; save(); relayout(); } refreshMenu(); }
+  });
+  rd.addEventListener('input', e => {
+    const k = e.target.dataset && e.target.dataset.rdVr; if (!k || !cur) return;
+    const v = V(); v[k] = +e.target.value; save(); applyLook();
+    const o = e.target.nextElementSibling; if (o) o.textContent = v[k] + ' %';
+    const r = rd.querySelector('[data-rd-vreset]'); if (r) r.disabled = (+v.bri || 100) === 100 && (+v.con || 100) === 100;
+  });
+  rd.addEventListener('change', e => { if (e.target.hasAttribute && e.target.hasAttribute('data-rd-vfollow') && cur) { V().follow = e.target.checked; save(); applyLook(); refreshMenu(); } });
+
   /* ---------- Reader events ---------- */
   rd.addEventListener('click', e => {
     if (!cur) return;
@@ -1000,10 +1206,12 @@
   let sp = null;
   rd.addEventListener('pointerdown', e => { if (e.target.id === 'rd-split') { sp = { w: rd.querySelector('.rd-body').getBoundingClientRect() }; e.target.setPointerCapture(e.pointerId); e.preventDefault(); } });
   rd.addEventListener('pointermove', e => { if (sp) { L().split = Math.max(.35, Math.min(.8, (e.clientX - sp.w.left) / sp.w.width)); rd.style.setProperty('--rd-split', L().split); } });
-  const spEnd = () => { if (!sp) return; sp = null; save(); if (cur && pdfMode === 'js') { const page = cur.page; renderTok++; layoutPdf(renderTok).then(() => goPage(page, true)); } };
+  const spEnd = () => { if (!sp) return; sp = null; save(); relayout(); };
   rd.addEventListener('pointerup', spEnd); rd.addEventListener('pointercancel', spEnd);
   function onKey(e) {
     if (!cur || (htmlEl.classList.contains('fc-stage-on'))) return; // a review on top has its own keys
+    if (vmenu && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); toggleMenu(false); const b = rd.querySelector('[data-rd-view]'); if (b) b.focus(); return; }
+    if (e.target.closest && e.target.closest('#rd-vmenu')) { if (e.key !== 'Tab') e.stopPropagation(); return; } // arrows move the sliders, not the pages
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (ML.isTyping(e)) e.target.blur(); else closeReader(); return; }
     if (ML.isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
     if (pdfMode === 'js' && (e.key === 'PageDown' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); goPage((cur.page || 1) + 1); return; }
@@ -1017,8 +1225,9 @@
     rsT = setTimeout(async () => {
       if (!cur) return;
       const W = wide();
-      if (W !== rd.classList.contains('wide')) { flushDocs(); const page = cur.page; teardownDoc(); renderReader(); cur.page = page; await mountDoc(); return; }
-      if (pdfMode === 'js') { const page = cur.page; renderTok++; await layoutPdf(renderTok); goPage(page, true); }
+      if (W !== rd.classList.contains('wide')) { notePlace(); flushDocs(); const page = cur.page; teardownDoc(); renderReader(); cur.page = page; await mountDoc(); return; }
+      if (vmenu) placeMenu();
+      await relayout();
     }, 220);
   });
 
