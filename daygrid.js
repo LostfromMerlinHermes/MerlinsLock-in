@@ -63,12 +63,16 @@
       fl_next: 'Ensuite', fl_week: 'Cette semaine', fl_later: 'Plus tard · {n}', fl_alltasks: 'Toutes les tâches', fl_lists: 'Listes', fl_more: 'Plus',
       fl_free: 'Libre · {d}', fl_free_to: 'Libre jusqu’à {t}', fl_put: '+ Poser', fl_now: 'Maintenant · {t}', fl_late: 'en retard', fl_ev: 'Événement',
       fl_empty_next: 'Rien de prévu.', fl_edplace: 'Fenêtre d’édition', fl_e_pop: 'À côté du bloc', fl_e_side: 'Panneau latéral', fl_planned: '{p} prévues',
-      fl_due: 'échéance {d}', fl_part: '{p} sur {e} placées', nav_sched: 'Planning' },
+      fl_due: 'échéance {d}', fl_part: '{p} sur {e} placées', nav_sched: 'Planning',
+      fl_warn_one: '1 tâche sans heure', fl_warn: '{n} tâches sans heure', fl_fold: 'Replier', fl_unfold: 'Déplier', fl_ignore: 'Ignorer', fl_place_at: 'Placer à…',
+      fl_ignored: 'Masquée pour aujourd’hui', fl_moved_tmr: 'Déplacée à demain', fl_hid_more: '+{n}' },
     en: { fl_untimed: 'No time', fl_drag: 'Tap a task to give it a time, or drag it onto the thread', fl_others: 'Other tasks · {n}', fl_fewer: 'Fewer',
       fl_next: 'Next', fl_week: 'This week', fl_later: 'Later · {n}', fl_alltasks: 'All tasks', fl_lists: 'Lists', fl_more: 'More',
       fl_free: 'Free · {d}', fl_free_to: 'Free until {t}', fl_put: '+ Add', fl_now: 'Now · {t}', fl_late: 'late', fl_ev: 'Event',
       fl_empty_next: 'Nothing planned.', fl_edplace: 'Edit window', fl_e_pop: 'Next to the block', fl_e_side: 'Side panel', fl_planned: '{p} planned',
-      fl_due: 'due {d}', fl_part: '{p} of {e} placed', nav_sched: 'Schedule' },
+      fl_due: 'due {d}', fl_part: '{p} of {e} placed', nav_sched: 'Schedule',
+      fl_warn_one: '1 task without a time', fl_warn: '{n} tasks without a time', fl_fold: 'Collapse', fl_unfold: 'Expand', fl_ignore: 'Ignore', fl_place_at: 'Place at…',
+      fl_ignored: 'Hidden for today', fl_moved_tmr: 'Moved to tomorrow', fl_hid_more: '+{n}' },
   });
   // Blocks that are not a task to tick by default (a break, rest, a meal); the form can switch it either way
   const NOCHECK = /(^|[\s'’(-])(pause|repos|sieste|break|rest|nap|déjeuner|dîner|repas|lunch|dinner)($|[\s,.)-])/i;
@@ -731,10 +735,11 @@
       + `<b>${esc(i.title)}</b>${go}<span class="fl-sub">${sub}</span>${rp}</div></div>`;
   }
   // Tasks without a time for this day: due that day (or late, or pinned, today), not yet on the thread
+  const ignored = (k, id) => { const h = C().shelfHide; return !!(h && h.k === k && h.ids.includes(id)); };
   function shelfTasks(k) {
     const td = today(), placed = new Set((S.blocks || []).filter(b => b.date === k && b.taskId).map(b => b.taskId)), pj = projNow();
     return ML.orderedOpen().filter(x => {
-      if (x.sample || placed.has(x.id) || (pj && x.project !== pj)) return false;
+      if (x.sample || placed.has(x.id) || (pj && x.project !== pj) || ignored(k, x.id)) return false;
       const due = x.due || (x.repeat && ML.repeatsOn(x, k) ? k : null);
       return k === td ? (due && due <= td) || !!x.pin : due === k;
     });
@@ -750,10 +755,11 @@
     const list = shelfTasks(k), shown = new Set(list.map(x => x.id));
     const others = trayTasks(host, [k]).filter(x => !shown.has(x.id) && !x.sample && !x.due);
     if (!list.length && !others.length) return '';
-    const all = !!C().shelfAll, cards = list.concat(all ? others : []);
-    return `<section class="fl-shelf" aria-label="${esc(t('fl_untimed'))}">
-      <div class="fl-lbl"><b>${esc(t('fl_untimed'))}</b><span class="fl-n">${list.length || ''}</span><span class="grow"></span><small class="fl-hint">${esc(t('fl_drag'))}</small></div>
-      <div class="fl-cards">${cards.map(x => cardHtml(x, k)).join('')}${others.length ? `<button type="button" class="fl-card fl-cmore" data-flall aria-expanded="${all}"><span>${esc(all ? t('fl_fewer') : t('fl_others', { n: others.length }))}</span></button>` : ''}</div>
+    const all = !!C().shelfAll, cards = list.concat(all ? others : []), off = !!C().shelfOff;
+    const warn = list.length ? tn('fl_warn', list.length) : '';
+    return `<section class="fl-shelf ${off ? 'off' : ''}" aria-label="${esc(t('fl_untimed'))}">
+      <div class="fl-lbl"><button type="button" class="fl-fold" data-flfold aria-expanded="${!off}" aria-label="${esc(t(off ? 'fl_unfold' : 'fl_fold'))}" title="${esc(t(off ? 'fl_unfold' : 'fl_fold'))}"><i></i><b>${esc(t('fl_untimed'))}</b></button>${off ? `<span class="fl-warn">${esc(warn)}</span>` : `<span class="fl-n">${list.length || ''}</span>`}<span class="grow"></span>${off ? '' : `<button type="button" class="fl-hidn" data-flexp hidden></button><small class="fl-hint">${esc(t('fl_drag'))}</small>`}</div>
+      ${off ? '' : `<div class="fl-cards">${cards.map(x => cardHtml(x, k)).join('')}${others.length ? `<button type="button" class="fl-card fl-cmore" data-flall aria-expanded="${all}"><span>${esc(all ? t('fl_fewer') : t('fl_others', { n: others.length }))}</span></button>` : ''}</div>`}
     </section>`;
   }
   // Ensuite: the next day, the rest of the week, then « Later · n » into All tasks
@@ -1056,8 +1062,21 @@
       </div>`;
     }
     placeScroll(name, el, days);
+    fitShelf(el);
     renderSheet();
     holdPage(y0);
+  }
+  // « No time »: only whole cards on one row; the others wait behind a « +n » button (nothing is ever cut)
+  function fitShelf(el) {
+    const box = el.querySelector('.fl-cards'), btn = el.querySelector('[data-flexp]'); if (!box || !btn) return;
+    const open = !!C().shelfExp; box.classList.toggle('open', open);
+    const cs = [...box.children]; if (!cs.length) return;
+    box.classList.remove('open');
+    const top = cs[0].offsetTop, extra = cs.filter(c => c.offsetTop > top + 4), n = extra.length;
+    extra.forEach(c => c.classList.add('fl-x'));
+    box.classList.toggle('open', open && n > 0);
+    btn.hidden = !n; btn.textContent = open ? t('fl_fewer') : t('fl_hid_more', { n });
+    btn.setAttribute('aria-expanded', String(open));
   }
   // Phone: a redraw (place, move, add, the sheet and its keyboard) must not throw the page back to the top
   function holdPage(y) {
@@ -1399,7 +1418,21 @@
     const frp = tg.closest('[data-flrp]');
     if (frp) { const b = getB(frp.dataset.flrp); if (b) { sel = { kind: 'blk', id: b.id, k: b.date }; const it = selItem(); if (it) openMenu(itemMenuHtml(it), 0, 0, frp); } return; }
     const fc = tg.closest('[data-flcard]');
-    if (fc) { const h = activeHost(), k = h ? h.focus() : today(); if (ML.placeSheet) ML.placeSheet(fc.dataset.flcard, k); else if (!placeTask(k, fc.dataset.flcard)) toast(t('no_slot')); return; }
+    if (fc) {
+      const id = fc.dataset.flcard, bt = (a, l) => `<button type="button" class="pp-it" data-fcm="${a}:${id}">${esc(t(l))}</button>`;
+      openMenu(`<div class="pp-list">${bt('place', 'fl_place_at')}${bt('tmr', 'dg_tomorrow')}${bt('ignore', 'fl_ignore')}</div>`, 0, 0, fc); return;
+    }
+    const fm = tg.closest('[data-fcm]');
+    if (fm && inMenu) {
+      const [w, id] = fm.dataset.fcm.split(':'), h = activeHost(), k = h ? h.focus() : today(), x = S.tasks.find(q => q.id === id);
+      closeMenu();
+      if (w === 'place') { if (ML.placeSheet) ML.placeSheet(id, k); else if (!placeTask(k, id)) toast(t('no_slot')); }
+      else if (w === 'ignore') { const hd = C().shelfHide; if (hd && hd.k === k) hd.ids.push(id); else C().shelfHide = { k, ids: [id] }; save(); renderActive(); toast(t('fl_ignored'), { action: { label: t('dg_undo'), fn: () => { C().shelfHide.ids = C().shelfHide.ids.filter(q => q !== id); save(); renderActive(); } } }); }
+      else if (w === 'tmr' && x) { const was = { due: x.due, pin: x.pin }; x.due = addDays(k, 1); x.pin = false; save(); renderActive(); toast(t('fl_moved_tmr'), { action: { label: t('dg_undo'), fn: () => { x.due = was.due; x.pin = was.pin; save(); renderActive(); } } }); }
+      return;
+    }
+    if (tg.closest('[data-flexp]')) { C().shelfExp = !C().shelfExp; save(); renderActive(); return; }
+    if (tg.closest('[data-flfold]')) { C().shelfOff = !C().shelfOff; save(); renderActive(); return; }
     if (tg.closest('[data-flall]')) { C().shelfAll = !C().shelfAll; save(); renderActive(); return; }
     const ft = tg.closest('[data-fltask]');
     if (ft) { if (ML.editTask) { ML.setTab('plan'); ML.editTask(ft.dataset.fltask); } return; }
@@ -1449,7 +1482,14 @@
 
   /* ---------- Pointer: tap to select, drag to move (other days too in the week), handles to resize, drag on empty space to draw ---------- */
   let drag = null;
-  const snapM = m => Math.round(m / SNAP) * SNAP;
+  // 3.122+: 15 min, 5 with Alt; the time follows the pointer in a small tag
+  let tipEl = null;
+  const snapM = (m, fine) => { const q = fine ? 5 : SNAP; return Math.round(m / q) * q; };
+  function tip(txt, x, y) {
+    if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'dg-tip'; tipEl.setAttribute('aria-hidden', 'true'); document.body.appendChild(tipEl); }
+    tipEl.textContent = txt; tipEl.style.left = clamp(x + 16, 4, innerWidth - 110) + 'px'; tipEl.style.top = clamp(y - 44, 4, innerHeight - 40) + 'px';
+  }
+  function untip() { if (tipEl) { tipEl.remove(); tipEl = null; } }
   function yMins(sc, clientY) { const body = sc.querySelector('.dg-body'); return (clientY - body.getBoundingClientRect().top) / +sc.dataset.hpx * 60 + +sc.dataset.from; }
   function colAt(sc, x) { const cols = [...sc.querySelectorAll('.dg-col')]; return cols.find(c => { const r = c.getBoundingClientRect(); return x >= r.left && x < r.right; }) || null; }
   document.addEventListener('pointerdown', e => {
@@ -1487,7 +1527,7 @@
       try { drag.col.setPointerCapture(drag.pid); } catch (err) {}
     }
     const sc = drag.sc, hpx = +sc.dataset.hpx, from = +sc.dataset.from, to = +sc.dataset.to;
-    const dm = snapM(dy / hpx * 60), py = m => (clamp(m, from, to) - from) / 60 * hpx;
+    const fine = e.altKey, dm = snapM(dy / hpx * 60, fine), py = m => (clamp(m, from, to) - from) / 60 * hpx;
     const dur = drag.e - drag.s;
     if (drag.type === 'move') {
       drag.ns = clamp(drag.s + dm, 0, DAY - dur); drag.ne = drag.ns + dur;
@@ -1497,17 +1537,19 @@
     } else if (drag.type === 'top') { drag.ns = clamp(drag.s + dm, 0, drag.e - SNAP); drag.ne = drag.e; drag.el.style.top = py(drag.ns) + 'px'; drag.el.style.height = Math.max(16, py(drag.ne) - py(drag.ns) - 2) + 'px'; }
     else if (drag.type === 'bot') { drag.ns = drag.s; drag.ne = clamp(drag.e + dm, drag.s + SNAP, DAY); drag.el.style.height = Math.max(16, py(drag.ne) - py(drag.ns) - 2) + 'px'; }
     else if (drag.type === 'draw') {
-      const a = snapM(yMins(sc, drag.y0)), b = snapM(yMins(sc, e.clientY));
+      const a = snapM(yMins(sc, drag.y0), fine), b = snapM(yMins(sc, e.clientY), fine);
       drag.ns = clamp(Math.min(a, b), 0, DAY - SNAP); drag.ne = clamp(Math.max(a, b, drag.ns + SNAP), SNAP, DAY);
       drag.ghost.style.top = py(drag.ns) + 'px'; drag.ghost.style.height = (py(drag.ne) - py(drag.ns)) + 'px';
       drag.ghost.textContent = hm(drag.ns) + '–' + hm(drag.ne === DAY ? 0 : drag.ne);
+      tip(drag.ghost.textContent, e.clientX, e.clientY);
       e.preventDefault(); return;
     }
+    if (drag.ns != null) tip(hm(drag.ns) + '–' + hm(drag.ne === DAY ? 0 : drag.ne), e.clientX, e.clientY);
     if (drag.ns != null) { const sp = drag.el.querySelector('span'); if (sp) sp.textContent = hm(drag.ns) + '–' + hm(drag.ne === DAY ? 0 : drag.ne); }
     e.preventDefault();
   }, { passive: false });
   document.addEventListener('pointerup', e => {
-    const d = drag; drag = null; if (!d) return;
+    const d = drag; drag = null; untip(); if (!d) return;
     if (d.type === 'press') {
       const it = d.it, wasSel = isSel(it), host = hostFrom(d.sc);
       sel = { kind: it.kind, id: it.id, k: it.k };
@@ -1527,7 +1569,7 @@
     if (nk === d.k && d.ns === d.s && d.ne === d.e) { renderActive(); return; }
     moveItem(d.it.kind, d.it.id, d.k, { date: nk, start: d.ns, mins: d.ne - d.ns });
   });
-  document.addEventListener('pointercancel', () => { if (drag) { if (drag.ghost) drag.ghost.remove(); drag = null; renderActive(); } });
+  document.addEventListener('pointercancel', () => { untip(); if (drag) { if (drag.ghost) drag.ghost.remove(); drag = null; renderActive(); } });
 
   /* ---------- Lines (3.116, 2A): drag a block up or down the list; the mouse drags at once, a finger after a short hold ---------- */
   let ldrag = null, ldragEnd = 0;
@@ -1599,6 +1641,8 @@
     }
     ldrag.row.style.transform = `translateY(${dy}px)`;
     lMark(e.clientY);
+    const tgt = ldrag.tg;
+    if (tgt && tgt.gap != null) tip(hm(tgt.gap), e.clientX, e.clientY); else if (tgt && tgt.before) { const o = itemsOn(ldrag.k).find(i => i.id === tgt.before); if (o) tip(hm(o.s), e.clientX, e.clientY); } else untip();
     e.preventDefault();
   }, { passive: false });
   // A finger that held a block: the page must not scroll under it
@@ -1630,7 +1674,7 @@
     placeTask(k, id, at);
   });
   function lEnd(drop) {
-    const d = ldrag; ldrag = null; if (!d) return;
+    const d = ldrag; ldrag = null; untip(); if (!d) return;
     clearTimeout(d.timer);
     if (!d.on) return;
     ldragEnd = Date.now();
