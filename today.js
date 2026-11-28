@@ -28,6 +28,13 @@
       td_edit: 'Edit Today', td_edit_h: 'What Today shows', td_edit_d: 'Hide, show or move each part.', td_edit_ok: 'Done', td_up: 'Move up', td_down: 'Move down', td_always: 'always', td_shown: 'Shown', td_hidden: 'Hidden', td_extras: 'Below', td_size: 'Next task size', td_size_big: 'Large', td_size_normal: 'Normal',
       tdp_status: 'Status line', tdp_next: 'Next task', tdp_day: 'My day', tdp_untimed: 'No time', tdp_coming: 'Coming up', tdp_quests: 'Daily quests', tdp_notes: 'Sticky notes', tdp_energy: 'Energy' },
   });
+  // 3.124 (proposals/today-v2, A « le cap »): suggestions with a reason, « Close the day », the day line
+  ML.addStrings({
+    fr: { td_w_late1: '1 jour de retard', td_w_late: '{n} jours de retard', td_w_due: 'Pour aujourd’hui', td_w_pin: 'Épinglée pour aujourd’hui', td_w_soon: 'Pour demain', td_w_morn: 'longue, mieux ce matin', td_w_eve: 'courte, tient ce soir', td_w_fit: 'tient avant {name}', td_w_slice: '{m} maintenant', td_w_quick: 'Rapide', td_w_next: 'Suivante dans ta liste', td_w_now: 'Placée maintenant', td_free: '{d} de libre avant {name}', td_or: 'Ou',
+      td_dn: '{n} faites', td_dn_one: '1 faite', td_cl_h: 'Clore la journée', td_cl_focus: 'de focus', td_cl_goal: 'de focus · objectif {g}', td_cl_of: '{a} sur {b}', td_cl_done: 'faites', td_clm: 'Passer {n} à demain', td_clm_one: 'Passer 1 à demain', td_cl_hint: 'Décoche une tâche pour la laisser où elle est', td_cl_not: 'Pas maintenant', td_cl_closed: 'Journée close', td_clmv: '{n} passées à demain', td_clmv_one: '1 passée à demain', td_cl_undo: 'Annuler', td_cards: '{n} cartes à revoir', td_cards_one: '1 carte à revoir', tdp_thread: 'Fil de la journée' },
+    en: { td_w_late1: '1 day late', td_w_late: '{n} days late', td_w_due: 'Due today', td_w_pin: 'Pinned for today', td_w_soon: 'Due tomorrow', td_w_morn: 'long, best this morning', td_w_eve: 'short, fits tonight', td_w_fit: 'fits before {name}', td_w_slice: '{m} of it now', td_w_quick: 'Quick', td_w_next: 'Next in your list', td_w_now: 'Placed now', td_free: '{d} free before {name}', td_or: 'Or',
+      td_dn: '{n} done', td_dn_one: '1 done', td_cl_h: 'Close the day', td_cl_focus: 'focus', td_cl_goal: 'focus · goal {g}', td_cl_of: '{a} of {b}', td_cl_done: 'done', td_clm: 'Move {n} to tomorrow', td_clm_one: 'Move 1 to tomorrow', td_cl_hint: 'Untick one to leave it where it is', td_cl_not: 'Not now', td_cl_closed: 'Day closed', td_clmv: '{n} moved to tomorrow', td_clmv_one: '1 moved to tomorrow', td_cl_undo: 'Undo', td_cards: '{n} cards due', td_cards_one: '1 card due', tdp_thread: 'Day line' },
+  });
   ML.defaults(() => ({ sessMode: true }));
 
   const root = document.documentElement;
@@ -71,17 +78,105 @@
     return list.slice(0, 6).map(x => `<div class="td-dr nt"><button type="button" class="td-ck" data-tck="${x.id}" aria-label="${esc(t('mark_done') + ' : ' + ML.titleOf(x))}">${CK}</button><button type="button" class="td-dt" data-tedit="${x.id}">${esc(ML.titleOf(x))}${x.due && x.due < td ? `<em class="td-late">${esc(t('late'))}</em>` : ''}</button><small>${esc(fmtMins(x.mins))}</small>${ML.placeSheet ? `<button type="button" class="chip td-place" data-place="${x.id}">${esc(t('pc_place'))}</button>` : ''}</div>`).join('')
       + (list.length > 6 ? `<button type="button" class="td-more" data-go="plan">${esc(t('td_more', { n: list.length - 6 }))}</button>` : '');
   }
-  // The card on top: the session in progress, else the block happening now or next today, else the next task
-  function nowPick(rows) {
-    const now = nowMins(), open = r => r.kind === 'bl' && r.task && !r.task.done && !r.done;
-    const cur = rows.find(r => open(r) && r.at <= now && r.end > now); if (cur) return { x: cur.task, label: t('td_now') };
-    const nx = rows.find(r => open(r) && r.at > now); if (nx) return { x: nx.task, label: t('td_at', { h: hm(nx.at) }) };
-    const x = ML.orderedOpen()[0]; return x ? { x, label: t('td_next_e') } : null;
+  // The card on top (3.124, A « le cap »): the block happening now (or starting within 15 min) wins; otherwise every open
+  // task gets a score: late (more per day late), due today, pinned, due tomorrow, priority, then what fits before the next
+  // timed item and the hour (long tasks in the morning, short ones at night). The list order (energy) breaks ties. Each
+  // pick says why in a few words; the next two are shown under it.
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  function suggest(rows, skip) {
+    const now = nowMins(), h = new Date().getHours(), evening = h >= 19 || h < 4;
+    const open = r => r.kind === 'bl' && r.task && !r.task.done && !r.done;
+    const cur = rows.find(r => open(r) && r.at <= now && r.end > now);
+    const fixed = cur || rows.find(r => open(r) && r.at > now && r.at - now <= 15);
+    const nx = rows.find(r => r.at > now && !r.done && r !== fixed);
+    const gap = !cur && nx ? nx.at - now : null;
+    const later = new Set(rows.filter(r => r.b && r.b.taskId && r.at > now).map(r => r.b.taskId));
+    const list = ML.orderedOpen().filter(x => !x.sample && !skip.includes(x.id) && !(fixed && x.id === fixed.task.id));
+    const scored = list.map((x, i) => {
+      const m = x.mins || 25, dd = x.due ? daysTo(x.due) : null, why = [];
+      let s = -i * 0.6, mins = m, fit = '';
+      if (dd != null && dd < 0) { s += 50 + 6 * Math.min(-dd, 7); why.push(dd === -1 ? t('td_w_late1') : t('td_w_late', { n: -dd })); }
+      else if (dd === 0) { s += 38; why.push(t('td_w_due')); }
+      else if (x.pin) { s += 30; why.push(t('td_w_pin')); }
+      else if (dd === 1) { s += 12; why.push(t('td_w_soon')); }
+      if (later.has(x.id)) s -= 45; // it has its own slot later today
+      s += x.pri === 'high' ? 12 : x.pri === 'low' ? -6 : 0;
+      if (gap != null && gap < 120) {
+        if (m <= gap) { s += 14; fit = t('td_w_fit', { name: nx.title }); }
+        else if (gap >= 20) { mins = Math.floor((gap - 5) / 5) * 5; s -= 4; fit = t('td_w_slice', { m: fmtMins(mins) }); }
+        else s -= 10;
+      } else if (h < 12 && h >= 4 && m >= 45) { s += 8; fit = t('td_w_morn'); }
+      else if (evening) { if (m <= 30) { s += 8; fit = t('td_w_eve'); } else s -= 8; }
+      if (!why.length && m <= 15) why.push(t('td_w_quick'));
+      return { x, s, mins, why: cap([why[0], fit].filter(Boolean).join(' · ') || t('td_w_next')) };
+    }).sort((a, b) => b.s - a.s);
+    const top = fixed ? { x: fixed.task, mins: cur ? Math.max(10, Math.round((fixed.end - now) / 5) * 5) : fixed.task.mins, why: cur ? t('td_w_now') : t('td_at', { h: hm(fixed.at) }) } : scored.shift();
+    return top ? { top, alts: scored.slice(0, 2), free: gap != null && gap >= 20 && !fixed ? t('td_free', { d: fmtMins(gap), name: nx.title }) : '' } : null;
   }
+  const doneToday = () => { const td = today(); return S.tasks.filter(x => x.done && x.doneAt && ML.dayKey(new Date(x.doneAt)) === td); };
+  let doneOpen = false; // the « 3 done » line unfolds into the list
+  function doneHtml() {
+    const d = doneToday(); if (!d.length) return '';
+    return `<button type="button" class="td-donef" data-go="tddone" aria-expanded="${doneOpen}"><i aria-hidden="true">${CK}</i><span>${esc(ML.tn('td_dn', d.length))}${doneOpen ? '' : ' · ' + esc(d.map(ML.titleOf).join(', '))}</span></button>`
+      + (doneOpen ? `<div class="td-day">${d.map(x => `<div class="td-dr nt done"><button type="button" class="td-ck on" data-tundo="${x.id}" aria-pressed="true" aria-label="${esc(t('mark_undone') + ' : ' + ML.titleOf(x))}">${CK}</button><span class="td-dt">${esc(ML.titleOf(x))}</span><small>${esc(fmtMins(x.mins))}</small></div>`).join('')}</div>` : '');
+  }
+  // « Close the day » (from 19:00): the day in two numbers, what is left already ticked for tomorrow, one button.
+  // The health check's questions sit under it, one tap each, when the check is on (health.js, ML.eveQuick).
+  const closeSt = () => (S.tdClose && S.tdClose.day === today() ? S.tdClose : null);
+  const closeTime = () => new Date().getHours() >= 19;
+  let carryOff = new Set();
+  function carryList(rows, free) {
+    const td = today(), now = nowMins(), ids = new Set(), out = [];
+    rows.forEach(r => { if (r.kind === 'bl' && r.task && !r.task.done && !r.done && r.end <= now && !ids.has(r.task.id)) { ids.add(r.task.id); out.push(r.task); } });
+    free.forEach(x => { if (!ids.has(x.id) && x.due && x.due <= td) { ids.add(x.id); out.push(x); } });
+    return out;
+  }
+  function closeHtml(rows, free) {
+    const items = carryList(rows, free), hq = ML.eveQuick ? ML.eveQuick() : null;
+    if (!items.length && !hq) return '';
+    const mins = minsToday(), goal = ML.dayGoal ? ML.dayGoal() : 0, dn = doneToday().length, n = items.filter(x => !carryOff.has(x.id)).length;
+    return `<div class="td-next td-big td-close"><small>${esc(t('td_cl_h'))}</small>
+      <div class="td-cl-sum"><span><b>${esc(fmtMins(mins))}</b><small>${esc(goal ? t('td_cl_goal', { g: fmtMins(goal) }) : t('td_cl_focus'))}</small></span>${dn || items.length ? `<span><b>${esc(t('td_cl_of', { a: dn, b: dn + items.length }))}</b><small>${esc(t('td_cl_done'))}</small></span>` : ''}</div>
+      ${items.length ? `<div class="td-day td-cl-list">${items.map(x => { const on = !carryOff.has(x.id); return `<div class="td-dr nt"><button type="button" class="td-ck ${on ? 'on' : ''}" data-carry="${x.id}" aria-pressed="${on}" aria-label="${esc(t('td_clm_one') + ' : ' + ML.titleOf(x))}">${CK}</button><span class="td-dt">${esc(ML.titleOf(x))}</span><small>${esc(fmtMins(x.mins))}</small></div>`; }).join('')}</div>` : ''}
+      <button type="button" class="primary td-go" data-go="tdclose">${esc(n ? ML.tn('td_clm', n) : t('td_cl_h'))}</button>
+      ${items.length ? `<p class="td-cl-hint">${esc(t('td_cl_hint'))}</p>` : ''}
+      ${hq ? `<div class="td-hq">${hq.map(q => `<div class="td-hq-r"><span id="tdq-${q.k}">${esc(q.label)}</span><div class="seg-toggle" role="group" aria-labelledby="tdq-${q.k}">${q.ans.map(a => `<button type="button" data-hq="${q.k}" data-ha="${a.a}" aria-pressed="${a.on}">${esc(a.label)}</button>`).join('')}</div></div>`).join('')}</div>` : ''}
+      <div class="td-sub"><button type="button" class="linkish" data-go="tdclosenot">${esc(t('td_cl_not'))}</button></div></div>`;
+  }
+  function closeDay() {
+    const rows = dayRows(), tm = ML.addDays(today(), 1), moved = [];
+    carryList(rows, untimed(rows)).filter(x => !carryOff.has(x.id)).forEach(x => { moved.push({ id: x.id, due: x.due || '' }); x.due = tm; });
+    S.tdClose = { day: today(), moved }; carryOff = new Set();
+    save(); ML.renderAll();
+    if (moved.length) ML.toast(ML.tn('td_clmv', moved.length), { key: 'tdclose', action: { label: t('td_cl_undo'), fn: undoClose } });
+  }
+  function undoClose() {
+    const c = closeSt(); if (!c) return;
+    (c.moved || []).forEach(m => { const x = S.tasks.find(y => y.id === m.id); if (x && !x.done) { if (m.due) x.due = m.due; else delete x.due; } });
+    S.tdClose = null; save(); ML.renderAll();
+  }
+  function closedHtml() {
+    const c = closeSt(); if (!c || !closeTime()) return '';
+    const n = (c.moved || []).length;
+    return `<div class="td-closed"><span>${esc(t('td_cl_closed'))}${n ? ' · ' + esc(ML.tn('td_clmv', n)) : ''}</span><button type="button" class="linkish" data-go="tdundo">${esc(t('td_cl_undo'))}</button></div>`;
+  }
+  // The day line (B's thread, hidden by default, Edit Today): your hours, the focus done, the blocks and events left, now
+  function threadHtml(rows) {
+    const [h0, h1] = ML.dg && ML.dg.myHours ? ML.dg.myHours() : [7, 23];
+    const a = h0 * 60, z = Math.max(a + 120, h1 * 60), pos = m => Math.max(0, Math.min(100, (m - a) / (z - a) * 100));
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const bar = (cls, m0, m1) => `<i class="${cls}" style="left:${pos(m0).toFixed(2)}%;width:${Math.max(0.8, pos(m1) - pos(m0)).toFixed(2)}%"></i>`;
+    const segs = rows.filter(r => !r.done).map(r => bar('tt-' + r.kind, r.at, r.end));
+    (S.sessions || []).forEach(s => { if (s.at >= +d0 && s.mins) { const e = (s.at - d0) / 6e4; segs.push(bar('tt-s', s.start ? (s.start - d0) / 6e4 : e - s.mins, e)); } });
+    const now = nowMins(), hrs = [];
+    for (let hh = h0; hh <= Math.max(h0 + 2, h1); hh++) if (hh === h0 || hh === h1 || (hh % 4 === 0 && hh - h0 >= 2 && h1 - hh >= 2)) hrs.push(hh);
+    return `<div class="td-thread" aria-hidden="true"><span class="tt-base"></span>${segs.join('')}${now >= a && now <= z ? `<b class="tt-now" style="left:${pos(now).toFixed(2)}%"></b>` : ''}${hrs.map((hh, i) => `<span class="tt-h${i ? i === hrs.length - 1 ? ' tt-hz' : '' : ' tt-ha'}" style="left:${pos(hh * 60).toFixed(2)}%">${hh}</span>`).join('')}</div>`;
+  }
+  const cardsLine = () => { const n = isPrem() ? cardsDue() : 0; return n ? `<button type="button" class="linkish td-faint" data-go="review">${esc(ML.tn('td_cards', n))}</button>` : ''; };
   function comingHtml() {
-    const rows = [], x = nextExam(), due = cardsDue(), inbox = (S.parked || []).length;
+    const rows = [], x = nextExam(), inbox = (S.parked || []).length;
     if (x) rows.push(['subjects', x.name, leftTxt(daysTo(x.date)), daysTo(x.date) <= 3]);
-    if (due && isPrem()) rows.push(['cards', dueLine(due), t('tab_cards')]);
+    // 3.124: cards no longer get a row here (hundreds waiting said nothing); at most the faint line under it
     if (inbox) rows.push(['inbox', t('td_inbox', { n: inbox }), t('pl_v_inbox')]);
     return rows.map(([go, a, b, hot]) => `<button type="button" class="td-row ${hot ? 'hot' : ''}" data-go="${go}"><b>${esc(a)}</b><small>${esc(b)}</small></button>`).join('');
   }
@@ -89,14 +184,15 @@
   // 3.114 (proposals/today-plan, T1 + T3): a status line, the next task in a large card, the day, then the rest. On a
   // phone the rest (coming up, quests, sticky notes, energy) is one row of chips that unfold; on a computer it sits in
   // a column on the right. Each part can be hidden or moved (S.tdParts); the next task always stays.
-  const MAIN = ['status', 'next', 'day', 'untimed'], EXTRA = ['coming', 'quests', 'notes', 'energy'];
-  ML.defaults(() => ({ tdParts: { order: MAIN.concat(EXTRA), hide: {}, size: 'big' } }));
+  const MAIN = ['status', 'thread', 'next', 'day', 'untimed'], EXTRA = ['notes', 'coming', 'quests', 'energy'];
+  ML.defaults(() => ({ tdParts: { order: MAIN.concat(EXTRA), hide: { thread: true }, size: 'big' } }));
   function parts() {
     const p = S.tdParts && typeof S.tdParts === 'object' ? S.tdParts : (S.tdParts = {});
     if (!Array.isArray(p.order)) p.order = [];
-    p.order = p.order.filter(k => MAIN.includes(k) || EXTRA.includes(k));
-    MAIN.concat(EXTRA).forEach(k => { if (!p.order.includes(k)) p.order.push(k); });
     if (!p.hide || typeof p.hide !== 'object') p.hide = {};
+    p.order = p.order.filter(k => MAIN.includes(k) || EXTRA.includes(k));
+    if (p.order.length && !p.order.includes('thread')) { p.order.splice(p.order.indexOf('status') + 1, 0, 'thread'); p.hide.thread = true; } // 3.124: new part, off until asked for
+    MAIN.concat(EXTRA).forEach(k => { if (!p.order.includes(k)) p.order.push(k); });
     if (p.size !== 'normal') p.size = 'big';
     return p;
   }
@@ -117,9 +213,8 @@
     const P = parts(), out = [];
     P.order.filter(k => EXTRA.includes(k) && shown(k)).forEach(k => {
       if (k === 'coming') {
-        const x = nextExam(), due = isPrem() ? cardsDue() : 0, inbox = (S.parked || []).length;
+        const x = nextExam(), inbox = (S.parked || []).length;
         if (x) out.push(`<button type="button" class="td-chip${daysTo(x.date) <= 3 ? ' hot' : ''}" data-go="subjects">${esc(x.name)} <b>${esc(daysTo(x.date) ? (S.lang === 'fr' ? 'J-' : 'D-') + daysTo(x.date) : t('td_today'))}</b></button>`);
-        if (due) out.push(`<button type="button" class="td-chip" data-go="review">${esc(t('tab_cards'))} <b>${due}</b></button>`);
         if (inbox) out.push(`<button type="button" class="td-chip" data-go="inbox">${esc(t('pl_v_inbox'))} <b>${inbox}</b></button>`);
       } else if (k === 'quests' && ML.modOn('game') && ML.questCount) {
         const [a, b] = ML.questCount(); out.push(`<button type="button" class="td-chip" data-go="tdquests" aria-expanded="${!!S.tdQuests}">${esc(t('quests'))} <b>${a}/${b}</b></button>`);
@@ -135,32 +230,33 @@
   function renderToday() {
     const el = $('today'); if (!el || S.tab !== 'today') return;
     const P = parts(), phone = isPhone(), rows = dayRows(), free = untimed(rows), skip = skipped();
-    let pk = nowPick(rows);
-    if (pk && skip.includes(pk.x.id)) { const y = ML.orderedOpen().find(z => !z.sample && !skip.includes(z.id)); pk = y ? { x: y, label: t('td_next') } : null; }
-    const x = pk && pk.x;
+    const sg = suggest(rows, skip), pk = sg && sg.top, x = pk && pk.x;
     // A focus session in progress replaces the next task on a phone; a computer shows the timer on the left already
     const live = phone && S.mode === 'focus' && (ML.running() || ML.remainingNow() < S.total);
-    const bits = x ? [x.due && ML.planDayLabel(x.due), x.project, fmtMins(x.mins)].filter(Boolean).map(esc).join(' · ') : '';
+    const bits = x ? [x.project, fmtMins(x.mins), sg.free].filter(Boolean).map(esc).join(' · ') : '';
     const big = P.size === 'big';
+    const alts = sg && sg.alts.length ? `<div class="td-or">${sg.alts.map((a, i) => `<div class="td-or-r"><span class="td-or-k">${i ? '' : esc(t('td_or'))}</span><button type="button" class="td-or-t" data-tedit="${a.x.id}"><b>${esc(ML.titleOf(a.x))}</b><small>${esc(a.why)}</small></button><button type="button" class="chip td-or-go" data-lock="${a.x.id}" data-mins="${a.mins}" aria-label="${esc(t('lock_in') + ' · ' + ML.titleOf(a.x) + ' · ' + fmtMins(a.mins))}">${esc(fmtMins(a.mins))}</button></div>`).join('')}</div>` : '';
+    const eve = !live && closeTime() && !closeSt() && S.tdCloseNot !== today() ? closeHtml(rows, free) : '';
     const next = live ? `<div class="td-next td-live"><small>${esc(t(ML.running() ? 'focusing' : 'td_paused'))}</small><b>${esc(ML.activeTitle() || t('free_focus'))}</b><p class="td-left">${esc(clock())}</p><div class="td-btns"><button type="button" class="primary" data-go="timer">${esc(t('td_open_timer'))}</button><button type="button" class="ghost" data-go="pause">${esc(t(ML.running() ? 'pause' : 'resume'))}</button></div></div>`
-      : x ? `<div class="td-next${big ? ' td-big' : ''}"><small>${esc(pk.label)}</small><b>${esc(ML.titleOf(x))}</b>${bits ? `<p>${bits}</p>` : ''}${big
-        ? `<button type="button" class="primary td-go" data-lock="${x.id}">${esc(t('lock_in') + ' · ' + fmtMins(x.mins))}</button><div class="td-sub"><button type="button" class="linkish" data-done="${x.id}">${esc(t('td_done'))}</button><button type="button" class="linkish" data-skip="${x.id}">${esc(t('td_other'))}</button>${!phone && ML.placeSheet ? `<button type="button" class="linkish" data-place="${x.id}">${esc(t('td_move'))}</button>` : ''}</div>`
-        : `<div class="td-btns"><button type="button" class="primary" data-lock="${x.id}">${esc(t('lock_in') + ' ' + fmtMins(x.mins))}</button><button type="button" class="ghost" data-done="${x.id}">${esc(t('td_done'))}</button></div>`}</div>`
-      : `<div class="td-next"><b>${esc(t('td_nothing'))}</b><div class="td-btns"><button type="button" class="primary" data-go="add">${esc(t('td_add'))}</button></div></div>`;
+      : eve || (x ? `<div class="td-next${big ? ' td-big' : ''}"><small>${esc(pk.why)}</small><b>${esc(ML.titleOf(x))}</b>${bits ? `<p>${bits}</p>` : ''}${big
+        ? `<button type="button" class="primary td-go" data-lock="${x.id}" data-mins="${pk.mins}">${esc(t('lock_in') + ' · ' + fmtMins(pk.mins))}</button>${alts}<div class="td-sub"><button type="button" class="linkish" data-done="${x.id}">${esc(t('td_done'))}</button>${!phone && ML.placeSheet ? `<button type="button" class="linkish" data-place="${x.id}">${esc(t('td_move'))}</button>` : ''}</div>`
+        : `<div class="td-btns"><button type="button" class="primary" data-lock="${x.id}" data-mins="${pk.mins}">${esc(t('lock_in') + ' ' + fmtMins(pk.mins))}</button><button type="button" class="ghost" data-done="${x.id}">${esc(t('td_done'))}</button></div>${alts}`}</div>`
+      : `<div class="td-next"><b>${esc(t('td_nothing'))}</b><div class="td-btns"><button type="button" class="primary" data-go="add">${esc(t('td_add'))}</button></div></div>`);
     const planned = rows.reduce((a, r) => a + (r.kind === 'bl' && !r.done ? r.end - r.at : 0), 0) + free.reduce((a, y) => a + (y.mins || 0), 0);
     const blocks = {
       status: statusHtml(rows, free),
+      thread: threadHtml(rows),
       next,
       day: rows.length || free.length || !shown('untimed') ? (rows.length ? `<div class="td-dayh"><h2 class="td-h">${esc(t('td_day'))}${planned ? ` <small>${esc(t('td_planned', { m: fmtMins(planned) }))}</small>` : ''}</h2><button type="button" class="ghost small td-addt" data-go="add">${esc(t('td_add_s'))}</button></div><div class="td-day">${dayHtml(rows)}</div>`
         : `<button type="button" class="td-empty" data-go="day"><span>${esc(t('td_empty_h'))}</span><b>${esc(t('td_plan'))}</b></button>`) : '',
-      untimed: free.length ? `<div class="td-dayh"><h3 class="td-h3">${esc(t('td_untimed'))}</h3>${rows.length ? '' : `<button type="button" class="ghost small td-addt" data-go="add">${esc(t('td_add_s'))}</button>`}</div><div class="td-day">${untimedHtml(free)}</div>` : '',
+      untimed: (free.length ? `<div class="td-dayh"><h3 class="td-h3">${esc(t('td_untimed'))}</h3>${rows.length ? '' : `<button type="button" class="ghost small td-addt" data-go="add">${esc(t('td_add_s'))}</button>`}</div><div class="td-day">${untimedHtml(free)}</div>` : '') + doneHtml(),
     };
     if (!rows.length && free.length && shown('untimed')) blocks.day = '';
     // Plain look (3.105, E2): the energy is three words in one row, a tap sets it
     const forme = ML.sober && ML.sober() ? `<div class="td-forme"><span class="label">${esc(t('ep_label'))}</span><div class="seg-toggle" role="group" aria-label="${esc(t('ep_label'))}">${['fired', 'steady', 'scattered'].map(k => `<button type="button" data-forme="${k}" aria-pressed="${S.mood === k}">${esc(t('mood_' + k))}</button>`).join('')}</div></div>` : '';
     const coming = comingHtml();
     const side = {
-      coming: coming ? `<h2 class="td-h">${esc(t('td_coming'))}</h2><div class="td-list">${coming}</div>` : '',
+      coming: (coming ? `<h2 class="td-h">${esc(t('td_coming'))}</h2><div class="td-list">${coming}</div>` : '') + cardsLine(),
       quests: '<div id="today-quests"></div>',
       notes: `<h2 class="td-h">${esc(t('td_notes_c'))}</h2><div id="today-postits"></div>`,
       energy: forme,
@@ -175,7 +271,7 @@
     if (phone) {
       const chips = chipsHtml();
       body = `${mains.map(k => shown(k) ? blocks[k] : '').join('')}
-        ${chips ? `<div class="td-chips">${chips}</div>` : ''}
+        ${chips ? `<div class="td-chips">${chips}</div>` : ''}${shown('coming') ? cardsLine() : ''}
         ${shown('quests') ? `<div id="today-quests"${S.tdQuests ? '' : ' hidden'}></div>` : ''}
         ${shown('notes') ? `<div id="today-postits"${S.tdNotes ? '' : ' hidden'}></div>` : ''}
         ${shown('energy') && forme ? forme : ''}
@@ -187,7 +283,8 @@
         <div class="td-cols"><div class="td-main">${mains.map(k => wrap(k, blocks[k], mains)).join('')}</div>${sideHtml.trim() ? `<div class="td-side">${sideHtml}</div>` : ''}</div>
         ${editing ? '' : `<button type="button" class="linkish td-edit" data-go="tdedit">${esc(t('td_edit'))}</button>`}`;
     }
-    const html = `<div class="td${editing ? ' td-editing' : ''}">${ML.eveCard ? ML.eveCard() : ''}${body}</div>`;
+    // 3.124: the evening check's card is now part of « Close the day » (in place of the next task)
+    const html = `<div class="td${editing ? ' td-editing' : ''}">${closedHtml()}${body}</div>`;
     const q = $('quest-strip');
     if (el.dataset.h !== html) {
       if (q && el.contains(q)) restoreQuests(); // kept out of the redraw
@@ -326,7 +423,14 @@
   function act(e) {
     const lock = e.target.closest('[data-lock]'), done = e.target.closest('[data-done]'), b = e.target.closest('[data-go]');
     if (e.currentTarget.id === 'today' && editing && partAct(e)) return;
-    if (lock) { const x = S.tasks.find(y => y.id === lock.dataset.lock); if (x) ML.lockIn({ taskId: x.id, mins: x.mins }); return; }
+    if (lock) { const x = S.tasks.find(y => y.id === lock.dataset.lock); if (x) ML.lockIn({ taskId: x.id, mins: +lock.dataset.mins || x.mins }); return; }
+    // Close the day: untick what stays, answer the health questions in place
+    const cy = e.target.closest('[data-carry]');
+    if (cy) { const id = cy.dataset.carry; if (carryOff.has(id)) carryOff.delete(id); else carryOff.add(id); renderToday(); return; }
+    const hq = e.target.closest('[data-hq]');
+    if (hq && e.currentTarget.id === 'today') { if (ML.eveAnswer) ML.eveAnswer(hq.dataset.hq, hq.dataset.ha); return; }
+    const tu = e.target.closest('[data-tundo]');
+    if (tu) { const x = S.tasks.find(y => y.id === tu.dataset.tundo); if (x) { ML.reopenTask(x); save(); ML.renderAll(); } return; }
     const sk = e.target.closest('[data-skip]');
     if (sk) { const ids = skipped().slice(); ids.push(sk.dataset.skip); S.tdSkip = { day: today(), ids }; save(); renderToday(); return; }
     if (done) { const x = S.tasks.find(y => y.id === done.dataset.done); if (x) { ML.completeTask(x); save(); ML.renderAll(); } return; }
@@ -348,6 +452,10 @@
     if (go === 'tdnotes') { S.tdNotes = !S.tdNotes; save(); renderToday(); return; }
     if (go === 'tdquests') { S.tdQuests = !S.tdQuests; if (S.tdQuests && S.plan) S.plan.qOpen = true; save(); renderToday(); if (ML.renderQuestStrip) ML.renderQuestStrip(); return; }
     if (go === 'tdedit') { if (isPhone()) return openSheet(); editing = !editing; renderToday(); return; }
+    if (go === 'tdclose') return closeDay();
+    if (go === 'tdclosenot') { S.tdCloseNot = today(); save(); renderToday(); return; }
+    if (go === 'tdundo') return undoClose();
+    if (go === 'tddone') { doneOpen = !doneOpen; renderToday(); return; }
     if (go === 'evecheck') return ML.openCheck && ML.openCheck();
     if (go === 'evenot') return ML.eveNot && ML.eveNot();
     if (go === 'timer') { if (document.documentElement.classList.contains('mnav-on') && ML.setMobileView) ML.setMobileView('timer'); else $('start').focus(); return; }

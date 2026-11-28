@@ -264,6 +264,13 @@
     if (!ML.modOn('wellbeing') || !c.on || !c.lines.length || !isEvening() || doneTonight() || P.get('eveNot') === eveDay()) return '';
     return `<div class="td-eve">${ico('sleep', 'td-eve-ico')}<span class="td-eve-tx"><b>${esc(t('ev_card'))}</b><small>${esc(t('ev_sub', { n: c.lines.length }))}</small></span><div class="td-btns"><button type="button" class="primary" data-go="evecheck">${esc(t('ev_go'))}</button><button type="button" class="ghost" data-go="evenot">${esc(t('ev_not'))}</button></div></div>`;
   };
+  // 3.124: Today's « Close the day » card asks the same questions in place, one tap each
+  ML.eveQuick = () => {
+    const c = cfg(); if (!ML.modOn('wellbeing') || !c.on || !c.lines.length) return null;
+    const d = log()[eveDay()] || {};
+    return activeLines().map(([k, ans]) => ({ k, label: t('q_' + k), ans: ans.map(a => ({ a, label: t('a_' + a), on: d[k] === a })) }));
+  };
+  ML.eveAnswer = (k, a) => { answer(k, a); render(); ML.emit('render'); };
   ML.wellLine = () => {
     const c = cfg();
     if (!c.on) return null;
