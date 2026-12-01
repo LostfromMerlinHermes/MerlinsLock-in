@@ -6615,3 +6615,16 @@ html.mod-off-library #t-lib, html.mod-off-library #t-lectures, html.mod-off-libr
 html.mod-off-notes #t-notes, html.mod-off-notes .hb-row[data-go="notes"],
 html.mod-off-sounds #sound-btn, html.mod-off-sounds #sound-deck, html.mod-off-sounds [data-qt="sound"] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .in-sw::after { transition: none; } }
+
+/* ==== Dim (dim.js, 3.127): black screen, only the time in thin outlined digits and a one-pixel progress line ==== */
+#dim { position: fixed; inset: 0; z-index: 2147483000; background: #000; display: grid; place-items: center; opacity: 0; transition: opacity 3s ease-in-out; cursor: none; -webkit-tap-highlight-color: transparent; }
+#dim.on { opacity: 1; }
+#dim .dim-c { display: grid; justify-items: center; gap: 14px; transition: translate 2s ease-in-out; --dim-a: .38; }
+#dim[data-level="1"] .dim-c { --dim-a: .6; }
+#dim[data-level="3"] .dim-c { --dim-a: .2; }
+#dim .dim-time { font-family: var(--f-clock, inherit); font-weight: 300; font-size: clamp(54px, min(16vw, 14dvh), 120px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  color: transparent; -webkit-text-stroke: 1px var(--accent); opacity: var(--dim-a); }
+#dim .dim-line { width: min(46vw, 220px); height: 1px; background: color-mix(in srgb, var(--accent) 22%, transparent); opacity: var(--dim-a); }
+#dim .dim-line b { display: block; height: 100%; width: 0; background: var(--accent); }
+@media (prefers-reduced-motion: reduce) { #dim, #dim .dim-c { transition: none; } }
+/* ==== end Dim ==== */
