@@ -133,6 +133,11 @@
   const DIAL_WORLD = { lotus: 'sanctuary', moon: 'sanctuary', diver: 'abyss', nautilus: 'abyss', jelly: 'abyss', spell: 'sorcerer', circle: 'sorcerer', city: 'neoncity', supercar: 'neoncity', valley: 'arcade', pier: 'arcade', orbit: 'arcade', worldtone: 'arcade', redcream: 'arcade', veil: 'fog', rose: 'fog', skeleton: 'fog', incant: 'fog', door: 'fog', facade: 'neoncity', pose: 'neoncity', dash: 'neoncity', brass: 'atelier', enamel: 'atelier', inkring: 'tokyo', register: 'tokyo' }; // 3.99: Codex and Estampe dials (lightplus.js)
   const SLOT = { abyss: 'dialAbyss', sorcerer: 'deepSorcerer', neoncity: 'bgNeon', arcade: 'arcadeSet', fog: 'dialFog', atelier: 'dialCodex', tokyo: 'dialEstampe' };
   const ITEM_SLOT = { worldtone: 'arcadePal', redcream: 'arcadePal', incant: 'deepFog', door: 'deepFog', facade: 'deepNeon', pose: 'deepNeon', dash: 'deepNeon' }; // the Arcade's palettes go over its set
+  // 3.128: world transitions (transitions.js), one free and one at 300 for each of eight worlds, slot equip.tr<World>
+  const TRANS_W = { tr_bubbles: 'abyss', tr_descent: 'abyss', tr_ripple: 'sanctuary', tr_lotus: 'sanctuary', tr_windows: 'neoncity', tr_trail: 'neoncity', tr_stripes: 'arcade', tr_iris: 'arcade',
+    tr_fogpart: 'fog', tr_stars: 'fog', tr_pen: 'atelier', tr_page: 'atelier', tr_ink: 'tokyo', tr_stamp: 'tokyo', tr_tiles: 'cartouche', tr_shades: 'cartouche' };
+  const TRANS_FREE = ['tr_bubbles', 'tr_ripple', 'tr_windows', 'tr_stripes', 'tr_fogpart', 'tr_pen', 'tr_ink', 'tr_tiles'];
+  for (const [k, w] of Object.entries(TRANS_W)) { CATALOG.dial[k] = TRANS_FREE.includes(k) ? 0 : 300; DIAL_WORLD[k] = w; ITEM_SLOT[k] = 'tr' + w[0].toUpperCase() + w.slice(1); }
   const WORLD_ORDER = ['arcade', 'fog', 'sanctuary', 'abyss', 'sorcerer', 'neoncity', 'atelier', 'tokyo']; // the shop shows world items world by world
   const slotOf = (cat, k) => (cat === 'island' ? ML.islandSlot(k) : cat === 'tree' ? (TREE_SKINS.includes(k) ? 'treeSkin' : TREE_SLOT[k.slice(0, 2)]) : cat !== 'dial' ? cat : ITEM_SLOT[k] || SLOT[DIAL_WORLD[k]] || cat);
   const PREMIUM_ONLY = { skin: ['holo', 'astral'], dial: ['pier', 'skeleton', 'enamel', 'register'], world: ['abyss', 'sanctuary'] }; // need a Premium account to buy
@@ -151,6 +156,7 @@
     if (!E.owned.dial.includes('veil')) E.owned.dial.push('veil'); if (!E.equip.dialFog) E.equip.dialFog = 'veil';
     if (!E.owned.dial.includes('incant')) E.owned.dial.push('incant'); if (!E.equip.deepFog) E.equip.deepFog = 'incant';
     if (!E.owned.dial.includes('facade')) E.owned.dial.push('facade'); if (!E.equip.deepNeon) E.equip.deepNeon = 'facade';
+    for (const k of TRANS_FREE) { if (!E.owned.dial.includes(k)) E.owned.dial.push(k); if (!E.equip[ITEM_SLOT[k]]) E.equip[ITEM_SLOT[k]] = k; }
     for (const [k, sl] of [['brass', 'dialCodex'], ['inkring', 'dialEstampe']]) { if (!E.owned.dial.includes(k)) E.owned.dial.push(k); if (!E.equip[sl]) E.equip[sl] = k; }
     if (!Array.isArray(E.owned.tree)) E.owned.tree = []; for (const k of TREE_FREE) { if (!E.owned.tree.includes(k)) E.owned.tree.push(k); const sl = TREE_SLOT[k.slice(0, 2)]; if (!E.equip[sl]) E.equip[sl] = k; }
     if (!E.equip.treeSkin) E.equip.treeSkin = 'oak';
@@ -325,6 +331,7 @@
     if (cat === 'tree') return ML.treePrev ? ML.treePrev(k) : '';
     if (cat === 'island') return `<img class="isl-prev" data-isl="${k}" alt="">`;
     if (cat === 'world') return `<span class="world-art">${ML.worldArt ? ML.worldArt(k) : ''}${k === 'sanctuary' ? '<img src="world-sanctuary.jpg" alt="" loading="lazy">' : ''}</span>`;
+    if (cat === 'dial' && TRANS_W[k]) return ML.transShopPic ? ML.transShopPic(k) : '';
     if (cat === 'dial') { const f = { abyss: ML.abyssDialSvg, sorcerer: ML.sorcererDeepSvg, neoncity: ML.neonShopPic, arcade: ML.arcadeShopPic, fog: ML.fogShopPic, atelier: ML.lightShopPic, tokyo: ML.lightShopPic }[DIAL_WORLD[k]] || ML.sanctuaryDialSvg; return f ? f(k) : ''; }
     return `<span class="burst-swatch">${{ seal: '⛨', elixir: '⚗', scroll: '📜', midas: '♛' }[k]}</span>`;
   };
@@ -461,8 +468,8 @@
      in a counter at the bottom (X3), the costumes on the familiar's page (X2), « New » on recent items (X5). */
   const TREE_WORLD = { pine: 'sanctuary', atlas: 'observatory', coral: 'abyss', crystal: 'sorcerer', hanging: 'fog', inkpine: 'tokyo', islet: 'cartouche' };
   const CAR = ['coupe', 'navette'];
-  const KINDS = ['dial', 'bg', 'fs', 'set', 'pal', 'isl', 'car', 'tree'];
-  const kindOf = (cat, k) => { if (cat === 'tree') return 'tree'; if (cat === 'island') return CAR.includes(k) ? 'car' : 'isl'; const s = slotOf('dial', k); return s === 'arcadePal' ? 'pal' : s === 'arcadeSet' ? 'set' : s === 'bgNeon' ? 'bg' : /^deep/.test(s) ? 'fs' : 'dial'; };
+  const KINDS = ['dial', 'bg', 'fs', 'set', 'pal', 'tr', 'isl', 'car', 'tree'];
+  const kindOf = (cat, k) => { if (cat === 'tree') return 'tree'; if (cat === 'dial' && TRANS_W[k]) return 'tr'; if (cat === 'island') return CAR.includes(k) ? 'car' : 'isl'; const s = slotOf('dial', k); return s === 'arcadePal' ? 'pal' : s === 'arcadeSet' ? 'set' : s === 'bgNeon' ? 'bg' : /^deep/.test(s) ? 'fs' : 'dial'; };
   const worldItems = w => [...Object.keys(CATALOG.dial).filter(k => DIAL_WORLD[k] === w).map(k => ['dial', k]),
     ...Object.keys(CATALOG.island).filter(k => (ML.ISLAND_WORLD || {})[k] === w).map(k => ['island', k]), ...TREE_SKINS.filter(k => TREE_WORLD[k] === w).map(k => ['tree', k])];
   const HOME_SHELVES = ['tree', 'familiar', 'ring', 'burst']; // 3.109 (H1): no more hats, they only dressed the old logo
@@ -594,6 +601,7 @@
     else if (st.locked) cta = `<button type="button" disabled>${esc(t('premium_only'))}</button>`;
     else cta = `<button type="button" class="primary" data-buy="${cat}:${k}">${esc(t('buy'))} ${coin(st.price, short)}</button>`;
     if (cat === 'burst') cta = `<button type="button" data-play="${k}">${esc(t('sh_play'))}</button>` + cta;
+    if (cat === 'dial' && TRANS_W[k]) cta = `<button type="button" data-trplay="${k}">${esc(t('sh_play'))}</button>` + cta;
     const pic = cat === 'familiar' && ML.familiarSvg ? ML.familiarSvg(k, 'idle', cos) : picOf(cat, k);
     const stock = cat === 'potion' ? `<p class="stock">${esc(t('in_stock', { n: E.potions[k] || 0 }))}${k === 'elixir' && E.elixir ? ' · ' + esc(t('elixir_on')) : ''}${k === 'midas' && E.midas > 0 ? ' · ' + esc(t('midas_on', { n: E.midas })) : ''}</p>` : '';
     const nav = d => (list.length > 1 ? `<button type="button" class="icon-btn item-nav" data-step="${d}" aria-label="${esc(t(d < 0 ? 'sh_prev' : 'sh_next'))}">${d < 0 ? '‹' : '›'}</button>` : '');
@@ -642,6 +650,7 @@
       if (list.length) { itemOpen = list[(i + +b.dataset.step + list.length) % list.length]; renderItem(); }
       return;
     }
+    if (b.dataset.trplay) { if (ML.playTransItem) ML.playTransItem(b.dataset.trplay); return; }
     if (b.dataset.play) { if (ML.burst) ML.burst(b.dataset.play === 'theme' ? document.documentElement.dataset.theme : b.dataset.play); return; }
     act(b);
   });

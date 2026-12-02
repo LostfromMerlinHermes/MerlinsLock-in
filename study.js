@@ -299,10 +299,13 @@
   const ARR_ICON = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const GRIP = '<span class="og-grip" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg></span>';
   const arrBtns = (key, i, n) => `<span class="og-ud"><button type="button" class="icon-btn" data-fc-mv="${esc(key)}" data-dir="-1" aria-label="${esc(t('fc_up'))}"${i ? '' : ' disabled'}>${ARR_ICON('M6 15l6-6 6 6')}</button><button type="button" class="icon-btn" data-fc-mv="${esc(key)}" data-dir="1" aria-label="${esc(t('fc_down'))}"${i < n - 1 ? '' : ' disabled'}>${ARR_ICON('M6 9l6 6 6-6')}</button></span>`;
-  function rowHtml(d, i, n) {
+  /* 3.129 (Cards v2, option A): a row is one button (name, one line, the count of today's cards on the right, a chevron);
+     Review lives in the deck. The Arrange mode keeps its grip and arrows. */
+  const nTag = n => `<span class="fc2-n${n ? '' : ' z'}">${n || '–'}</span>`;
+  function rowHtml(d, i, n, o = {}) {
     const all = allCards(d.id), cn = countsOf(d.id), kids = dKids(d.id).length, arr = !!view.arrange;
-    const line = [all.length ? (countTxt(cn) || t('fc_uptodate')) : '', tn('fc_cards_n', all.length), kids ? tn('fc_subs_n', kids) : '', seenTxt(seenOf(d.id))].filter(Boolean).join(' · ');
-    return `<li class="fc-row${d.color ? ' og-c' : ''}${arr ? ' og-arr' : ''}" data-og-id="k:${d.id}"${d.color ? ` style="--pc:${ML.colorVar(d.color)}"` : ''}>${arr ? GRIP : ''}<button type="button" class="fc-deck-name" data-fc-open="${d.id}"><b>${esc(d.name)}</b><small>${esc(line)}</small></button>${arr ? arrBtns('k:' + d.id, i, n) : quietRev(d.id, cn.all)}</li>`;
+    const line = o.line || [all.length ? (countTxt(cn) || t('fc_uptodate')) : '', tn('fc_cards_n', all.length), kids ? tn('fc_subs_n', kids) : '', seenTxt(seenOf(d.id))].filter(Boolean).join(' · ');
+    return `<li class="fc-row fc2-row${d.color ? ' og-c' : ''}${arr ? ' og-arr' : ''}${o.sub ? ' fc-sub' : ''}" data-og-id="k:${d.id}" style="${o.sub ? `--dep:${o.depth || 0};` : ''}${d.color ? `--pc:${ML.colorVar(d.color)}` : ''}">${arr ? GRIP : ''}<button type="button" class="fc2-open" data-fc-open="${d.id}"><span class="fc2-tx"><b>${esc(d.name)}</b><small>${esc(line)}</small></span>${arr ? '' : nTag(cn.all) + CHEV}</button>${arr ? arrBtns('k:' + d.id, i, n) : ''}</li>`;
   }
   /* ---------- Folders (3.115, A2): free folders of decks, like the Library's, with a colour and an order. S.study.folders
      [{ id, name, color, order }], a top-level deck says where it is with d.folder (sub-decks follow their parent). A folder
@@ -323,64 +326,90 @@
   }
   function folderRow(f, i, n) {
     const c = fCount(f.id), arr = !!view.arrange, col = ML.colorVar(f.color);
-    return `<li class="fc-frow${arr ? ' og-arr' : ''}" data-og-id="f:${f.id}"${col ? ` style="--pc:${col}"` : ''}>${arr ? GRIP : ''}<button type="button" class="fc-fopen" data-fc-fopen="${f.id}">${FOLDER_ICON}<span><b>${esc(f.name)}</b><small>${esc(folderMeta(f))}</small></span>${c && !arr ? `<em>${c}</em>` : ''}${arr ? '' : CHEV}</button>${arr ? arrBtns('f:' + f.id, i, n) : ''}</li>`;
+    return `<li class="fc-frow fc2-row${arr ? ' og-arr' : ''}" data-og-id="f:${f.id}"${col ? ` style="--pc:${col}"` : ''}>${arr ? GRIP : ''}<button type="button" class="fc2-open" data-fc-fopen="${f.id}">${FOLDER_ICON}<span class="fc2-tx"><b>${esc(f.name)}</b><small>${esc(folderMeta(f))}</small></span>${arr ? '' : nTag(c) + CHEV}</button>${arr ? arrBtns('f:' + f.id, i, n) : ''}</li>`;
   }
   const newFolderHtml = () => (view.fNew ? `<form class="fc-newdeck fc-fform" id="fc-newfolder" autocomplete="off"><input type="text" maxlength="40" placeholder="${esc(t('fc_fname_ph'))}" aria-label="${esc(t('fc_fname_ph'))}" required><button type="submit" class="small primary">${esc(t('fc_create'))}</button></form>`
     : `<button type="button" class="ghost small fc-fnew" data-fc-fnew>${esc(t('fc_fnew'))}</button>`);
   const arrHead = () => (view.arrange ? `<div class="og-arrbar"><span>${esc(t('fc_arr_hint'))}</span><button type="button" class="small primary" data-fc-arrange>${esc(t('fc_arr_done'))}</button></div>` : '');
+  /* 3.129 (Cards v2, option A « La file d'abord »): what to review comes first (Review all + the three decks that press
+     most), then every folder and deck as quiet rows with today's count on the right. One « + » menu holds New deck, New
+     folder, Import, Arrange and the two review options; « Find a deck » filters every deck at any depth. */
+  const topOf = d => { let x = d; for (let k = 0; k < 20 && dParent(x); k++) x = deckById(dParent(x)); return x; };
+  const tintOf = d => { if (d.color) return ML.colorVar(d.color); const top = topOf(d), f = folderById(folderOf(top)); if (top.color) return ML.colorVar(top.color); if (f && f.color) return ML.colorVar(f.color); const s = subjOf(top); return s ? safeCol(s.color) : ''; };
+  const whereOf = d => { const top = topOf(d), f = folderById(folderOf(top)), s = subjOf(top); return [top !== d ? top.name : '', f ? f.name : s ? s.name : ''].filter(Boolean).join(' › '); };
+  function urgentDecks(q) {
+    const by = new Map(); q.forEach(c => { const e = by.get(c.deck) || { n: 0, due: '9', nw: 0 }; e.n++; if (!c.reps) e.nw++; else if ((c.due || '') < e.due) e.due = c.due || ''; by.set(c.deck, e); });
+    const exOf = new Map();
+    by.forEach((e, id) => { const d = deckById(id); if (!d) { by.delete(id); return; } const top = topOf(d); exOf.set(id, examFor(top.subject, dUnder(top.id))); });
+    return [...by.entries()].map(([id, e]) => ({ d: deckById(id), ex: exOf.get(id), ...e }))
+      .sort((a, b) => ((a.ex ? a.ex.date : '9') .localeCompare(b.ex ? b.ex.date : '9')) || (a.nw === a.n) - (b.nw === b.n) || a.due.localeCompare(b.due) || b.n - a.n);
+  }
+  const DOC_ICON = '<svg class="fc2-dic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>';
+  function findHtml() {
+    const q = norm(view.dq || ''); if (!q) return '';
+    const hits = dTree().map(x => x.d).filter(d => norm(d.name).includes(q) || norm(whereOf(d)).includes(q));
+    return hits.length ? `<ul class="fc-decks fc2-list">${hits.slice(0, 60).map((d, i) => rowHtml(d, i, hits.length, { line: [whereOf(d), countTxt(countsOf(d.id)) || t('fc_uptodate')].filter(Boolean).join(' · ') })).join('')}</ul>` : `<p class="hint">${esc(t('fc2_find_none'))}</p>`;
+  }
   function decksHtml() {
-    const D = ST(), todayN = D.day === today() ? D.reviewed : 0, tops = dKids(''), q = queueAllCards();
+    const D = ST(), tops = dKids(''), q = queueAllCards();
     const nDecks = new Set(q.map(c => c.deck)).size, mins = Math.max(1, Math.round(q.length * 20 / 60)); // about 20 s a card
-    const head = `<div class="fc-head"><h3 class="fc-title">${esc(t('tab_cards'))}</h3>${todayN ? `<span class="chip">${esc(tn('fc_todayn2', todayN))}</span>` : ''}
-      <button type="button" class="small" data-fc-new aria-expanded="${!!view.newOpen}">${esc(t('fc_newdeck_btn'))}</button><button type="button" class="small" data-fi-open>${esc(t('fi_btn'))}</button>
-      <button type="button" class="small ghost fc-optsbtn" data-fc-opts aria-expanded="${!!view.opts}" aria-label="${esc(t('fc_opts'))}" title="${esc(t('fc_opts'))}">···</button></div>`;
-    const opts = view.opts ? `<div class="fc-opts">${narrow() ? '' : `<div class="fc-viewpick"><span>${esc(t('fc_where'))}</span><div class="seg-toggle">${['panel', 'full'].map(m => `<button type="button" data-fc-where="${m}" aria-pressed="${reviewMode() === m}">${esc(t(m === 'full' ? 'fc_in_full' : 'fc_in_panel'))}</button>`).join('')}</div></div>`}
-      <div class="fc-viewpick fc-anspick"><span>${esc(t('fc_ans'))}</span><div class="seg-toggle">${[true, false].map(m => `<button type="button" data-fc-simple="${m ? 1 : 0}" aria-pressed="${simple() === m}">${esc(t(m ? 'fc_ans_simple' : 'fc_ans_four'))}</button>`).join('')}</div></div></div>` : '';
+    const head = `<div class="fc-head fc2-head"><h3 class="fc-title">${esc(t('tab_cards'))}</h3><button type="button" class="icon-btn fc2-plus" data-fc-plus aria-haspopup="menu" aria-label="${esc(t('fc2_new'))}" title="${esc(t('fc2_new'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>`;
     const form = view.newOpen || !D.decks.length ? `<form class="fc-newdeck" id="fc-newdeck" autocomplete="off"><input type="text" maxlength="60" placeholder="${esc(t('fc_new_deck_ph'))}" aria-label="${esc(t('fc_new_deck_ph'))}" required><button type="submit" class="primary small">${esc(t('fc_create'))}</button></form>` : '';
-    if (!D.decks.length) return `${head}${opts}${form}<p class="hint">${esc(t('fc_none'))}</p>`;
-    const box = q.length
-      ? `<div class="fc-todaybox"><span><b>${esc(t('fc_today_h'))}</b><small>${esc(tn('fc_cards_n', q.length) + ', ' + tn('fc_n_decks', nDecks) + ' · ' + t('fc_about', { m: mins }))}</small></span><button type="button" class="primary" data-fc-review="*">${esc(t('fc_all_due'))}</button></div>`
-      : `<p class="hint fc-alldone">${esc(t('fc_alldone'))}</p>`;
-    const dueOf = new Map(tops.map(d => [d.id, queueFor(d.id).length]));
-    const sorted = arr => arr.slice().sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || (dueOf.get(b.id) > 0) - (dueOf.get(a.id) > 0) || a.name.localeCompare(b.name, S.lang === 'fr' ? 'fr' : 'en'));
-    const ul = arr => { const s = sorted(arr); return `<ul class="fc-decks">${s.map((d, i) => rowHtml(d, i, s.length)).join('')}</ul>`; };
+    const ff = view.fNew ? newFolderHtml() : '';
+    if (!D.decks.length) return `${head}${form}${ff}<p class="hint">${esc(t('fc_none'))}</p>`;
+    let today = '';
+    if (q.length) {
+      const urg = urgentDecks(q), top3 = urg.slice(0, 3), more = urg.length - top3.length;
+      today = `<section class="fc2-today"><h4 class="fc2-lab">${esc(t('fc2_today'))}</h4>
+        <div class="fc2-big"><b>${esc(tn('fc_cards_n', q.length))}</b><small>${esc(t('fc_about', { m: mins }) + ' · ' + tn('fc_n_decks', nDecks))}</small></div>
+        <button type="button" class="primary fc2-go" data-fc-review="*">${esc(t('fc_all_due'))}</button>
+        <ul class="fc-decks fc2-list fc2-urg">${top3.map(u => { const col = tintOf(u.d);
+          const line = [whereOf(u.d), u.ex ? examTxt(u.ex) : u.nw === u.n ? tn('fc_new_n', u.nw) : seenTxt(seenOf(u.d.id))].filter(Boolean).join(' · ');
+          return `<li class="fc2-row"${col ? ` style="--pc:${col}"` : ''}><button type="button" class="fc2-open" data-fc-open="${u.d.id}"><i class="fc2-dot"></i><span class="fc2-tx"><b>${esc(u.d.name)}</b><small>${esc(line)}</small></span>${nTag(u.n)}${CHEV}</button></li>`; }).join('')}</ul>
+        ${more > 0 ? `<p class="fc2-note">${esc(tn('fc2_more_n', more))}</p>` : ''}</section>`;
+    } else today = `<p class="hint fc-alldone">${esc(t('fc_alldone'))}</p>`;
+    const sorted = arr => arr.slice().sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.name.localeCompare(b.name, S.lang === 'fr' ? 'fr' : 'en'));
+    const ul = arr => { const s = sorted(arr); return `<ul class="fc-decks fc2-list">${s.map((d, i) => rowHtml(d, i, s.length)).join('')}</ul>`; };
     const fs = fSorted(), loose = tops.filter(d => !folderOf(d));
-    const arrBtn = tops.length + fs.length > 1 && !view.arrange ? `<button type="button" class="ghost small fc-arrbtn" data-fc-arrange>${esc(t('fc_arrange'))}</button>` : '';
     // X5: the drag hint shows until the first arrangement, then lives in the Arrange mode
     const hint = !D.arranged && !view.arrange && tops.length > 1 ? `<p class="og-hint">${esc(t('og_drag_hint'))}</p>` : '';
-    let list = '';
-    if (fs.length) {
-      list = `<div class="fc-lh"><h4 class="fc-h">${esc(t('fc_folders'))}</h4>${arrBtn}</div>${arrHead()}${hint}<ul class="fc-folders">${fs.map((f, i) => folderRow(f, i, fs.length)).join('')}</ul>${view.arrange ? '' : newFolderHtml()}`
-        + (loose.length ? `<h4 class="fc-h" data-drop-into="f:">${esc(t('fc_nofolder'))}</h4>${ul(loose)}` : view.arrange ? `<p class="hint fc-dropnote" data-drop-into="f:">${esc(t('fc_fdrop'))}</p>` : '');
-    } else {
-      // No folder yet: the decks as before (under their subject when some have one), and a way to start folders
-      const by = new Map();
-      tops.forEach(d => { const s = subjOf(d), k = s ? s.id : ''; if (!by.has(k)) by.set(k, []); by.get(k).push(d); });
-      const lh = `<div class="fc-lh"><h4 class="fc-h">${esc(t('fc_decks_h'))}</h4>${arrBtn}</div>${arrHead()}${hint}`;
-      if (view.arrange || (by.size === 1 && by.has(''))) list = lh + ul(tops);
-      else {
-        const groups = subjects().filter(s => by.has(s.id)).map(s => { const ds = by.get(s.id), ids = new Set(ds.flatMap(d => [...dUnder(d.id)])); return { s, ds, ex: examFor(s.id, ids) }; })
-          .sort((a, b) => (a.ex ? 0 : 1) - (b.ex ? 0 : 1) || (a.ex && b.ex ? a.ex.date.localeCompare(b.ex.date) : 0));
-        list = lh + groups.map(g => `<h4 class="fc-grp" style="--pc:${safeCol(g.s.color)}"><i></i><span>${esc(g.s.name)}</span>${g.ex ? `<span class="chip">${esc(examTxt(g.ex))}</span>` : ''}</h4>${ul(g.ds)}`).join('')
-          + (by.has('') ? `<h4 class="fc-grp fc-grp-none"><i></i><span>${esc(t('fc_nosubj'))}</span></h4>${ul(by.get(''))}` : '');
-      }
-      if (!view.arrange) list += `<div class="fc-fstart">${newFolderHtml()}${by.size > 1 || (by.size === 1 && !by.has('')) ? `<button type="button" class="ghost small" data-fc-ffrom>${esc(t('fc_ffrom'))}</button>` : ''}</div>`;
-    }
-    return `${head}${opts}${form}${box}${list}`;
+    const finding = view.findOpen && !view.arrange;
+    const lh = `<div class="fc-lh fc2-lh"><h4 class="fc2-lab">${esc(t('fc2_all'))}</h4>${view.arrange ? '' : `<button type="button" class="link fc2-findbtn" data-fc-find aria-expanded="${!!finding}">${esc(t(finding ? 'cancel' : 'fc2_find'))}</button>`}</div>
+      ${finding ? `<input type="search" id="fc-dfind" maxlength="60" placeholder="${esc(t('fc2_find'))}" aria-label="${esc(t('fc2_find'))}" value="${esc(view.dq || '')}" autocomplete="off">` : ''}${arrHead()}${hint}`;
+    let list;
+    if (fs.length) list = `<ul class="fc-folders fc2-list">${fs.map((f, i) => folderRow(f, i, fs.length)).join('')}</ul>`
+      + (loose.length ? `${view.arrange ? `<h4 class="fc2-lab" data-drop-into="f:">${esc(t('fc_nofolder'))}</h4>` : ''}<div data-drop-into="f:">${ul(loose)}</div>` : view.arrange ? `<p class="hint fc-dropnote" data-drop-into="f:">${esc(t('fc_fdrop'))}</p>` : '');
+    else list = ul(tops);
+    return `${head}${form}${ff}${today}<section class="fc2-all">${lh}<div id="fc-dlist">${finding && view.dq ? findHtml() : list}</div></section>`;
+  }
+  // The « + » menu of the deck list
+  function plusItems() {
+    const tops = dKids(''), fs = folders(), bySubj = !fs.length && tops.some(d => subjOf(d));
+    return [
+      { label: t('fc2_m_deck'), fn: () => { view.newOpen = true; renderTool(); const i = root.querySelector('#fc-newdeck input'); if (i) i.focus(); } },
+      { label: t('fc2_m_folder'), fn: () => { view.fNew = true; renderTool(); const i = root.querySelector('#fc-newfolder input'); if (i) i.focus(); } },
+      bySubj ? { label: t('fc_ffrom'), fn: () => foldersFromSubjects() } : null,
+      { label: t('fc2_m_import'), fn: () => { view = { kind: 'import', deckId: null, target: 'new', text: '', parsed: null }; renderTool(); } },
+      tops.length + fs.length > 1 ? { label: t('fc_arrange'), fn: () => { view.arrange = true; view.findOpen = false; renderTool(); } } : null,
+      { sep: true },
+      narrow() ? null : { label: t(reviewMode() === 'full' ? 'fc2_rev_panel' : 'fc2_rev_full'), fn: () => { ST().reviewMode = reviewMode() === 'full' ? 'panel' : 'full'; save(); } },
+      { label: t(simple() ? 'fc_to_four' : 'fc_to_simple'), fn: () => { ST().simple = !simple(); save(); } },
+    ];
   }
   // One folder opened: its decks with their sub-decks, Review the folder, + Deck in this folder
   function folderHtml(fid) {
     const f = folderById(fid), ds = fDecks(fid), c = fCount(fid), arr = !!view.arrange;
-    const rows = ds.map((d, i) => rowHtml(d, i, ds.length) + (arr ? '' : dTree(d.id).map(x => { const k = x.d, cn = countsOf(k.id);
-      return `<li class="fc-row fc-sub${k.color ? ' og-c' : ''}" data-og-id="k:${k.id}" style="--dep:${x.depth}${k.color ? `;--pc:${ML.colorVar(k.color)}` : ''}"><button type="button" class="fc-deck-name" data-fc-open="${k.id}"><b>${esc(k.name)}</b><small>${esc([countTxt(cn) || t('fc_uptodate'), tn('fc_cards_n', allCards(k.id).length)].join(' · '))}</small></button></li>`; }).join(''))).join('');
-    return `<div class="fc-head fc-fhead"><button type="button" class="ghost small" data-fc-back data-drop-into="f:">‹ ${esc(t('tab_cards'))}</button>
-        ${view.fRen ? `<form id="fc-fren" class="fc-renform" autocomplete="off"><input type="text" maxlength="40" value="${esc(f.name)}" aria-label="${esc(t('fc_c_ren'))}" required><button type="submit" class="small primary">OK</button></form>`
-          : `<h3 class="fc-ftitle"${f.color ? ` style="--pc:${ML.colorVar(f.color)}"` : ''}>${FOLDER_ICON}<span>${esc(f.name)}</span></h3>`}
-        <button type="button" class="small ${c ? 'primary' : ''}" data-fc-review="f:${fid}" ${c ? '' : 'disabled'}>${esc(t('fc_frev'))}${c ? ' · ' + c : ''}</button>
+    const rows = ds.map((d, i) => rowHtml(d, i, ds.length) + (arr ? '' : dTree(d.id).map(x => { const k = x.d;
+      return rowHtml(k, 0, 1, { sub: true, depth: x.depth, line: [countTxt(countsOf(k.id)) || t('fc_uptodate'), tn('fc_cards_n', allCards(k.id).length)].join(' · ') }); }).join(''))).join('');
+    return `<div class="fc-head fc-fhead fc2-dhead"><button type="button" class="ghost small" data-fc-back data-drop-into="f:">‹ ${esc(t('tab_cards'))}</button><span class="fc2-sp"></span>
         <button type="button" class="small ghost fc-optsbtn" data-og-id="f:${fid}" data-fc-menu aria-label="${esc(t('fc_opts'))}" title="${esc(t('fc_opts'))}">···</button></div>
-      <small class="fc-fsub">${esc(folderMeta(f))}</small>
-      ${ds.length > 1 && !arr ? `<div class="fc-lh"><span></span><button type="button" class="ghost small fc-arrbtn" data-fc-arrange>${esc(t('fc_arrange'))}</button></div>` : ''}${arrHead()}
-      ${ds.length ? `<ul class="fc-decks fc-ftree">${rows}</ul>` : `<p class="hint">${esc(t('fc_fempty'))}</p>`}
+      ${view.fRen ? `<form id="fc-fren" class="fc-renform" autocomplete="off"><input type="text" maxlength="40" value="${esc(f.name)}" aria-label="${esc(t('fc_c_ren'))}" required><button type="submit" class="small primary">OK</button></form>`
+        : `<h3 class="fc-ftitle fc2-title"${f.color ? ` style="--pc:${ML.colorVar(f.color)}"` : ''}>${FOLDER_ICON}<span>${esc(f.name)}</span></h3>`}
+      <small class="fc2-line">${esc(folderMeta(f))}</small>
+      ${c ? `<button type="button" class="primary fc2-go" data-fc-review="f:${fid}">${esc(t('fc_frev'))} · ${c}</button>` : ''}
+      ${arrHead()}
+      ${ds.length ? `<ul class="fc-decks fc-ftree fc2-list">${rows}</ul>` : `<p class="hint">${esc(t('fc_fempty'))}</p>`}
+      ${ds.length > 1 && !arr ? `<button type="button" class="link fc2-arrlink" data-fc-arrange>${esc(t('fc_arrange'))}</button>` : ''}
       ${arr ? '' : view.newOpen ? `<form class="fc-newdeck" id="fc-newdeck" autocomplete="off"><input type="text" maxlength="60" placeholder="${esc(t('fc_new_deck_ph'))}" aria-label="${esc(t('fc_new_deck_ph'))}" required><button type="submit" class="primary small">${esc(t('fc_create'))}</button></form>`
         : `<button type="button" class="ghost small fc-fnew" data-fc-new>${esc(t('fc_fadd'))}</button>`}`;
   }
@@ -395,14 +424,19 @@
         ${ST().decks.length > 1 ? `<label class="fc-newper"><span>${esc(t('fc_in'))}</span><select id="fc-move"><option value="">${esc(t('fc_top'))}</option>${dest.map(x => `<option value="${esc(x.d.id)}" ${up === x.d ? 'selected' : ''}>${'   '.repeat(x.depth)}${esc(x.d.name)}</option>`).join('')}</select></label>` : ''}
         ${allCards(id).some(c => !c.reps) ? `<label class="fc-newper"><span>${esc(t('fc_new_per'))}</span><select id="fc-newper">${NEW_PER_CHOICES.map(n => `<option value="${n}" ${n === newPerOf(id) ? 'selected' : ''}>${n ? n : esc(t('fc_all'))}</option>`).join('')}</select></label>` : ''}
         <div class="fc-swatches" role="group" aria-label="${esc(t('og_color'))}"><span>${esc(t('og_color'))}</span>${['', ...ML.COLORS].map(c => `<button type="button" class="og-sw${c ? '' : ' og-none'}" data-fc-color="${c}" aria-pressed="${(d.color || '') === c}" aria-label="${esc(c ? t('og_color') + ' ' + c.slice(3) : t('og_nocolor'))}"${c ? ` style="--sw:var(--${c})"` : ''}></button>`).join('')}</div>
-        <div class="fc-setacts"><button type="button" class="small ghost" data-fc-ren>${esc(t('fc_c_ren'))}</button>${ML.Rooms && ML.Rooms.active() ? `<button type="button" class="small ghost" data-room-deck="${id}">${esc(t('rm_share_in'))}</button>` : ''}
+        ${docFieldHtml(d)}
+        <div class="fc-setacts"><button type="button" class="small ghost" data-fc-subopen aria-expanded="${!!view.subOpen}">${esc(t('fc_add_sub'))}</button><button type="button" class="small ghost" data-fi-open="${id}">${esc(t('fi_btn'))}</button><button type="button" class="small ghost" data-fc-ren>${esc(t('fc_c_ren'))}</button>${ML.Rooms && ML.Rooms.active() ? `<button type="button" class="small ghost" data-room-deck="${id}">${esc(t('rm_share_in'))}</button>` : ''}
           <button type="button" class="small ghost danger" id="fc-del-deck"${kids.length ? ` title="${esc(t('fc_del_hint'))}"` : ''}>${esc(t('fc_del_deck'))}</button></div></div>` : '';
-    return `<div class="fc-head"><button type="button" class="ghost small" data-fc-back>${backTo}</button>${view.ren ? `<form id="fc-ren" class="fc-renform" autocomplete="off"><input type="text" maxlength="60" value="${esc(d.name)}" aria-label="${esc(t('fc_c_ren'))}" required><button type="submit" class="small primary">OK</button></form>` : `<h3>${d.color ? `<i class="og-dot" style="--pc:${ML.colorVar(d.color)}"></i> ` : ''}${esc(d.name)}</h3>`}
-        <button type="button" class="small ${due ? 'primary' : ''}" data-fc-review="${id}" ${due ? '' : 'disabled'}>${esc(t('fc_review'))}${due ? ' · ' + due : ''}</button>
-        <button type="button" class="small" data-qzstart="${id}" ${total >= 2 ? '' : 'disabled'}>${esc(t('qz_start'))}</button>
+    // 3.129 (Cards v2): back and ··· on top, the deck's name and counts, where its cards come from, one big Review, then Quiz and + Card
+    const cn = countsOf(id);
+    return `<div class="fc-head fc2-dhead"><button type="button" class="ghost small" data-fc-back>${backTo}</button><span class="fc2-sp"></span>
         <button type="button" class="small ghost fc-optsbtn" data-fc-set aria-expanded="${!!view.set}" aria-label="${esc(t('fc_settings'))}" title="${esc(t('fc_settings'))}">···</button></div>
+      ${view.ren ? `<form id="fc-ren" class="fc-renform" autocomplete="off"><input type="text" maxlength="60" value="${esc(d.name)}" aria-label="${esc(t('fc_c_ren'))}" required><button type="submit" class="small primary">OK</button></form>` : `<h3 class="fc2-title">${d.color ? `<i class="og-dot" style="--pc:${ML.colorVar(d.color)}"></i>` : ''}<span>${esc(d.name)}</span></h3>`}
+      <small class="fc2-line">${esc([countTxt(cn) || (total ? t('fc_uptodate') : ''), tn('fc_cards_n', total)].filter(Boolean).join(' · '))}</small>
+      ${srcHtml(d)}
       ${set}
-      <div class="fc-acts-row"><button type="button" class="small" data-fc-addopen aria-expanded="${!!view.addOpen}">${esc(t('fc_add_card'))}</button><button type="button" class="small ghost" data-fc-subopen aria-expanded="${!!view.subOpen}">${esc(t('fc_add_sub'))}</button><button type="button" class="small ghost" data-fi-open="${id}">${esc(t('fi_btn'))}</button></div>
+      ${due ? `<button type="button" class="primary fc2-go" data-fc-review="${id}">${esc(t('fc_review'))} · ${due}</button>` : ''}
+      <div class="fc2-two"><button type="button" class="small" data-qzstart="${id}" ${total >= 2 ? '' : 'disabled'}>${esc(t('qz_start'))}</button><button type="button" class="small" data-fc-addopen aria-expanded="${!!view.addOpen}">${esc(t('fc_add_card'))}</button></div>
       ${view.subOpen ? `<form class="fc-newdeck fc-subform" id="fc-subdeck" autocomplete="off"><input type="text" maxlength="60" placeholder="${esc(t('fc_sub_ph'))}" aria-label="${esc(t('fc_sub_ph'))}" required><button type="submit" class="small primary">${esc(t('fc_create'))}</button></form>` : ''}
       ${view.addOpen ? `<form class="fc-add" id="fc-add" autocomplete="off">
         <textarea name="front" rows="2" maxlength="${FRONT_MAX}" placeholder="${esc(t('fc_front'))}" required></textarea>
@@ -421,8 +455,9 @@
   const FILTERS = { all: () => true, due: c => c.reps && isDue(c), new: c => !c.reps, miss: c => (c.lapses || 0) >= 2 };
   function filterHtml(cs) {
     const f = FILTERS[view.filter] ? view.filter : 'all', n = k => cs.filter(FILTERS[k]).length, miss = n('miss');
-    return `<div class="fc-filter" role="group">${Object.keys(FILTERS).map(k => `<button type="button" data-fc-filter="${k}" aria-pressed="${f === k}">${esc(t('fc_f_' + k))} <small>${n(k)}</small></button>`).join('')}</div>
-      <div class="fc-sortrow"><label class="fc-newper"><span>${esc(t('fc_sort'))}</span><select id="fc-sort">${['new', 'old', 'miss'].map(k => `<option value="${k}" ${(view.sort || 'new') === k ? 'selected' : ''}>${esc(t('fc_s_' + k))}</option>`).join('')}</select></label>
+    // 3.129: the four filters are one « Show » menu; the sort only shows on long decks
+    return `<div class="fc-sortrow fc2-show"><label class="fc-newper"><span>${esc(t('fc2_show'))}</span><select id="fc-show">${Object.keys(FILTERS).map(k => `<option value="${k}" ${f === k ? 'selected' : ''}>${esc(t('fc_f_' + k))} · ${n(k)}</option>`).join('')}</select></label>
+      ${cs.length > 12 ? `<label class="fc-newper"><select id="fc-sort" aria-label="${esc(t('fc_sort'))}">${['new', 'old', 'miss'].map(k => `<option value="${k}" ${(view.sort || 'new') === k ? 'selected' : ''}>${esc(t('fc_s_' + k))}</option>`).join('')}</select></label>` : ''}
       ${f === 'miss' && miss ? `<button type="button" class="small primary" data-fc-these>${esc(t('fc_review_these'))} · ${miss}</button>` : ''}</div>`;
   }
   function dueTxt(c) {
@@ -786,19 +821,24 @@
   }
   const set3d = () => htmlEl.classList.toggle('fc-3d', !ML.reducedMotion() && !(ML.sober && ML.sober()));
   set3d(); on('motion', set3d); on('started', set3d); on('render', set3d);
+  // One answer on one card: its next date, the deck's « seen », today's count (the review here and the column beside a document)
+  function applyRate(c, q) {
+    const s = schedule(c, q);
+    c.ease = s.ease; c.ivl = s.ivl; c.due = addDays(today(), s.ivl); c.updated = Date.now();
+    { const dk = deckById(c.deck); if (dk) dk.seen = c.updated; } // « reviewed yesterday » on the deck's line
+    if (s.lapse) c.lapses = (c.lapses || 0) + 1;
+    if (q === 1) c.reps = c.reps || 0; else c.reps = (c.reps || 0) + 1;
+    const D = ST(); if (D.day !== today()) { D.day = today(); D.reviewed = 0; }
+    D.reviewed++;
+  }
   function rate(q) {
     if (turning || view.kind !== 'review') return;
     const queue0 = view.queue.slice(), D0 = ST();
     const id = view.queue.shift(), c = ST().cards.find(x => x.id === id); if (!c) { renderTool(); return; } // a card deleted on another device: skip it
     view.last = { id, queue: queue0, done: view.done, day: D0.day, reviewed: D0.reviewed, snap: { ease: c.ease, ivl: c.ivl, due: c.due, reps: c.reps, lapses: c.lapses } };
-    const s = schedule(c, q);
-    c.ease = s.ease; c.ivl = s.ivl; c.due = addDays(today(), s.ivl); c.updated = Date.now();
-    { const dk = deckById(c.deck); if (dk) dk.seen = c.updated; } // « reviewed yesterday » on the deck's line
-    if (s.lapse) c.lapses = (c.lapses || 0) + 1;
-    if (q === 1) { c.reps = c.reps || 0; view.queue.splice(Math.min(view.queue.length, 3), 0, id); } // see it again in a few cards
-    else c.reps = (c.reps || 0) + 1;
-    const D = ST(); if (D.day !== today()) { D.day = today(); D.reviewed = 0; }
-    D.reviewed++; view.done++;
+    applyRate(c, q);
+    if (q === 1) view.queue.splice(Math.min(view.queue.length, 3), 0, id); // see it again in a few cards
+    view.done++;
     view.shown = false;
     if (!view.queue.length) { const xp = Math.min(40, view.done); view.xp = xp; if (xp) ML.addXp(xp); emit('study:session', view.done); if (ML.sfx) ML.sfx('quest'); }
     save();
@@ -1536,11 +1576,10 @@
     const b = e.target.closest('button'); if (!b || ST().tool !== 'cards') return;
     if (b.dataset.fcFopen) { view = { kind: 'folder', id: b.dataset.fcFopen }; renderTool(); return; }
     if (b.hasAttribute('data-fc-fnew')) { view.fNew = true; renderTool(); const i = root.querySelector('#fc-newfolder input'); if (i) i.focus(); return; }
-    if (b.hasAttribute('data-fc-ffrom')) {
-      let n = 0;
-      dKids('').forEach(d => { const s = subjOf(d); if (!s || folderOf(d)) return; const had = folders().length, f = addFolder(s.name); if (folders().length > had) n++; if (!f.color && s.color) { const i = subjects().indexOf(s) % ML.COLORS.length; f.color = ML.COLORS[i]; } d.folder = f.id; });
-      save(); renderTool(); toast(tn('fc_ffrom_ok', n)); return;
-    }
+    if (b.hasAttribute('data-fc-ffrom')) { foldersFromSubjects(); return; }
+    if (b.hasAttribute('data-fc-plus')) { const r = b.getBoundingClientRect(); ML.ctx.open(plusItems(), r.right - 8, r.bottom + 4, t('fc2_new')); return; }
+    if (b.hasAttribute('data-fc-find')) { view.findOpen = !view.findOpen; if (!view.findOpen) view.dq = ''; renderTool(); const i = view.findOpen && $('fc-dfind'); if (i) i.focus(); return; }
+    if (b.hasAttribute('data-fc-srcopen') && view.kind === 'deck') { const d = deckById(view.id); if (d && d.src && ML.libOpenCards) ML.libOpenCards(d.src.doc, d.id, d.src.from); return; }
     if (b.hasAttribute('data-fc-arrange')) { view.arrange = !view.arrange; if (!view.arrange) arranged(); save(); renderTool(); return; }
     if (b.dataset.fcMv) { moveBy(b.dataset.fcMv, +b.dataset.dir); return; }
     if (b.hasAttribute('data-fc-menu') || b.hasAttribute('data-fc-cmenu')) { const r = b.getBoundingClientRect(); ML.ctx.openFor(b, r.right - 8, r.bottom); return; }
@@ -1560,6 +1599,36 @@
     }
     if (f.id === 'fc-fren') { e.preventDefault(); e.stopImmediatePropagation(); const fo = folderById(view.id), v = f.querySelector('input').value.trim().slice(0, 40); if (fo && v) fo.name = v; view.fRen = false; save(); renderTool(); }
   }, true);
+  function foldersFromSubjects() {
+    let n = 0;
+    dKids('').forEach(d => { const s = subjOf(d); if (!s || folderOf(d)) return; const had = folders().length, f = addFolder(s.name); if (folders().length > had) n++; if (!f.color && s.color) { const i = subjects().indexOf(s) % ML.COLORS.length; f.color = ML.COLORS[i]; } d.folder = f.id; });
+    save(); renderTool(); toast(tn('fc_ffrom_ok', n));
+  }
+  listen('input', e => {
+    if (e.target.id !== 'fc-dfind') return;
+    view.dq = e.target.value;
+    const box = $('fc-dlist');
+    if (view.dq.trim() && box) box.innerHTML = findHtml();
+    else { const pos = e.target.selectionStart; renderTool(); const i = $('fc-dfind'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (err) {} } }
+  });
+  listen('keydown', e => { if (e.key === 'Escape' && e.target.id === 'fc-dfind') { e.stopPropagation(); view.findOpen = false; view.dq = ''; renderTool(); } }, true);
+  listen('change', e => {
+    const id = e.target.id; if (view.kind !== 'deck') return;
+    if (id === 'fc-show') { view.filter = e.target.value; view.limit = 0; renderTool(); const s = $('fc-show'); if (s) s.focus(); return; }
+    const d = deckById(view.id); if (!d) return;
+    if (id === 'fc-doc') {
+      const v = e.target.value;
+      if (!v) delete d.src;
+      else if (!d.src || d.src.doc !== v) { const doc = (ML.libList ? ML.libList() : []).find(x => x.id === v); d.src = { doc: v, name: doc ? doc.name : (d.src && d.src.name) || '' }; }
+      save(); renderTool(); return;
+    }
+    if ((id === 'fc-pfrom' || id === 'fc-pto') && d.src) {
+      const a = parseInt($('fc-pfrom').value, 10), z = parseInt($('fc-pto').value, 10);
+      if (a > 0) d.src.from = a; else delete d.src.from;
+      if (z > 0) d.src.to = Math.max(z, d.src.from || 1); else delete d.src.to;
+      save(); renderTool();
+    }
+  });
   listen('change', e => {
     if (e.target.id !== 'fc-folder' || view.kind !== 'deck') return;
     const d = deckById(view.id), v = e.target.value;
@@ -1639,6 +1708,142 @@
       }
       save(); renderTool();
     },
+  });
+
+  /* ---------- Cards v2 (3.129, proposals/cards-v2 option A): a deck tied to a document, the deck beside the PDF, the phone strip ----------
+     A deck may say where its cards come from: d.src = { doc, name, from?, to? } (a Library document id, its name for the
+     devices that don't hold the file, and a page range; no range = the whole document). It syncs with the deck; the file
+     stays on its device. The reader's Cards column shows the deck of the page being read and reviews it in place. */
+  ML.addStrings({
+    fr: { fc2_today: 'Aujourd’hui', fc2_all: 'Tous les paquets', fc2_find: 'Chercher un paquet', fc2_find_none: 'Aucun paquet ne correspond.', fc2_new: 'Nouveau',
+      fc2_m_deck: 'Nouveau paquet', fc2_m_folder: 'Nouveau dossier', fc2_m_import: 'Importer des cartes', fc2_rev_full: 'Réviser en plein écran', fc2_rev_panel: 'Réviser dans la section de droite',
+      fc2_more_n: '+ {n} autres paquets dans la liste', fc2_more_n_one: '+ {n} autre paquet dans la liste', fc2_show: 'Afficher',
+      fc2_open: 'Ouvrir', fc2_elsewhere: 'sur un autre appareil', fc2_pp: 'p. {a}–{b}', fc2_pfrom_only: 'dès la p. {a}', fc2_whole: 'tout le document',
+      fc2_doc: 'Document', fc2_doc_none: 'Aucun', fc2_pages: 'Pages', fc2_pfrom: 'de', fc2_pto: 'à', fc2_pall: 'toutes', fc2_more: 'Plus', fc2_lib: 'Bibliothèque', fc2_strip: 'Sections d’Étude',
+      sp_of: 'carte {k} sur {n}', sp_stop: 'Arrêter', sp_show: 'Voir la réponse', sp_hint: 'Touche la carte ou Espace', sp_done: '{n} cartes revues.', sp_done_one: '{n} carte revue.',
+      sp_open: 'Ouvrir dans Cartes', sp_none: 'Pas encore de carte. Surligne un passage puis « Carte », ou ajoute-la ici.', sp_back: 'Retour au paquet' },
+    en: { fc2_today: 'Today', fc2_all: 'All decks', fc2_find: 'Find a deck', fc2_find_none: 'No deck matches.', fc2_new: 'New',
+      fc2_m_deck: 'New deck', fc2_m_folder: 'New folder', fc2_m_import: 'Import cards', fc2_rev_full: 'Review in full screen', fc2_rev_panel: 'Review in the right section',
+      fc2_more_n: '+ {n} more decks in the list', fc2_more_n_one: '+ {n} more deck in the list', fc2_show: 'Show',
+      fc2_open: 'Open', fc2_elsewhere: 'on another device', fc2_pp: 'p. {a}–{b}', fc2_pfrom_only: 'from p. {a}', fc2_whole: 'whole document',
+      fc2_doc: 'Document', fc2_doc_none: 'None', fc2_pages: 'Pages', fc2_pfrom: 'from', fc2_pto: 'to', fc2_pall: 'all', fc2_more: 'More', fc2_lib: 'Library', fc2_strip: 'Study sections',
+      sp_of: 'card {k} of {n}', sp_stop: 'Stop', sp_show: 'Show answer', sp_hint: 'Tap the card or press Space', sp_done: '{n} cards reviewed.', sp_done_one: '{n} card reviewed.',
+      sp_open: 'Open in Cards', sp_none: 'No cards yet. Highlight a passage and pick Card, or add one here.', sp_back: 'Back to the deck' },
+  });
+  const rangeTxt = s => (!s ? '' : s.from && s.to ? t('fc2_pp', { a: s.from, b: s.to }) : s.from ? t('fc2_pfrom_only', { a: s.from }) : t('fc2_whole'));
+  ML.studyRangeTxt = rangeTxt;
+  function srcHtml(d) {
+    const s = d.src; if (!s || !s.doc) return '';
+    const has = ML.libHas ? ML.libHas(s.doc) : null; // null: the Library has not loaded yet
+    return `<div class="fc2-src">${DOC_ICON}<span class="fc2-tx"><b>${esc(s.name || t('fc2_doc'))}</b><small>${esc([rangeTxt(s), has === false ? t('fc2_elsewhere') : ''].filter(Boolean).join(' · '))}</small></span>${has === false ? '' : `<button type="button" class="small" data-fc-srcopen>${esc(t('fc2_open'))}</button>`}</div>`;
+  }
+  function docFieldHtml(d) {
+    if (!ML.libList) return '';
+    const docs = ML.libList().filter(x => x.kind === 'pdf' || x.kind === 'sheet' || x.kind === 'image'), s = d.src || null;
+    const opts = docs.map(x => `<option value="${esc(x.id)}" ${s && s.doc === x.id ? 'selected' : ''}>${esc(x.name.slice(0, 60))}</option>`).join('')
+      + (s && s.doc && !docs.some(x => x.id === s.doc) ? `<option value="${esc(s.doc)}" selected>${esc((s.name || '').slice(0, 50) + ' (' + t('fc2_elsewhere') + ')')}</option>` : '');
+    const doc = s && docs.find(x => x.id === s.doc), max = doc && doc.pages ? ` max="${doc.pages}"` : '';
+    return `<label class="fc-newper"><span>${esc(t('fc2_doc'))}</span><select id="fc-doc"><option value="">${esc(t('fc2_doc_none'))}</option>${opts}</select></label>
+      ${s && (!doc || doc.kind === 'pdf') ? `<div class="fc-newper fc2-pages"><span>${esc(t('fc2_pages'))}</span><span class="fc2-pp">${esc(t('fc2_pfrom'))} <input type="number" id="fc-pfrom" min="1"${max} inputmode="numeric" value="${s.from || ''}" placeholder="1" aria-label="${esc(t('fc2_pages') + ' ' + t('fc2_pfrom'))}"> ${esc(t('fc2_pto'))} <input type="number" id="fc-pto" min="1"${max} inputmode="numeric" value="${s.to || ''}" placeholder="${esc(doc && doc.pages ? String(doc.pages) : t('fc2_pall'))}" aria-label="${esc(t('fc2_pages') + ' ' + t('fc2_pto'))}"></span></div>` : ''}`;
+  }
+  on('lib:list', () => { if (S.tab === 'study' && ST().tool === 'cards' && view.kind === 'deck' && !inSession()) renderTool(); });
+  // The decks tied to a document, and the one for a page: the narrowest range holding it, else one for the whole document
+  ML.studyDocDecks = docId => ST().decks.filter(d => d.src && d.src.doc === docId).map(d => ({ id: d.id, name: d.name, from: d.src.from || 0, to: d.src.to || 0 }))
+    .sort((a, b) => (a.from || 0) - (b.from || 0) || a.name.localeCompare(b.name));
+  ML.studyDeckForPage = (docId, page) => {
+    const ds = ML.studyDocDecks(docId), p = page || 0;
+    const fits = ds.filter(x => x.from && p && p >= x.from && (!x.to || p <= x.to)).sort((a, b) => ((a.to || 1e6) - a.from) - ((b.to || 1e6) - b.from));
+    return (fits[0] || ds.find(x => !x.from) || {}).id || '';
+  };
+  ML.studyLinkDeck = (deckId, src) => { const d = deckById(deckId); if (!d) return; if (src) d.src = Object.assign({}, src); else delete d.src; save(); };
+  ML.studyNewDocDeck = (name, src) => {
+    const sib = ST().decks.find(d => d.src && d.src.doc === src.doc && !dParent(d)), d = { id: uid(), name: String(name || src.name || t('fc_nb_deck')).slice(0, 60), created: Date.now(), src: Object.assign({}, src) };
+    if (sib && folderOf(sib)) d.folder = folderOf(sib); // beside the document's other decks
+    ST().decks.push(d); save(); return d.id;
+  };
+  ML.studyOpenDeck = id => { if (deckById(id)) { if (ML.libClose) ML.libClose(); openDeck(id); ML.setTab('study'); } };
+
+  /* The deck beside a document: its own small review (the page's view, its keys), sharing the scheduling with the Cards tab */
+  let pv = null; // { deck, queue, total, shown, done, add }
+  const pvFor = id => (pv && pv.deck === id ? pv : (pv = { deck: id, queue: null, total: 0, shown: false, done: 0, add: false }));
+  function panelHtml(id) {
+    const d = deckById(id); if (!d) return '';
+    const P = pvFor(id);
+    if (P.queue) {
+      const c = P.queue.length && ST().cards.find(x => x.id === P.queue[0]);
+      if (!c) return `<div class="rdc-done"><p>${esc(tn('sp_done', P.done))}</p><button type="button" class="small" data-sp-stop>${esc(t('sp_back'))}</button></div>`;
+      const k = Math.min(P.total, P.done + 1), pct = P.total ? Math.min(100, P.done / P.total * 100) : 0, pg = (c.back.match(/\((?:p\.|page)\s*(\d+)\)\s*$/i) || [])[1];
+      const rates = simple() ? `<button type="button" data-sp-rate="1">${esc(t('fc_again'))}</button><button type="button" class="primary" data-sp-rate="3">${esc(t('fc_next'))}</button>`
+        : [1, 2, 3, 4].map(q => `<button type="button" class="${q === 3 ? 'primary' : ''}" data-sp-rate="${q}"><b>${esc(t(['', 'fc_again', 'fc_hard', 'fc_good', 'fc_easy'][q]))}</b><small>${esc(ivlLabel(schedule(c, q).ivl))}</small></button>`).join('');
+      return `<div class="rdc-rev"><div class="rdc-top"><b>${esc(d.name)}</b><small>${esc(t('sp_of', { k, n: P.total }))}</small><button type="button" class="small ghost" data-sp-stop>${esc(t('sp_stop'))}</button></div>
+        <i class="fc-prog"><em style="width:${pct.toFixed(1)}%"></em></i>
+        <div class="rdc-card${P.shown ? ' shown' : ''}" data-sp-flip role="button" tabindex="0" aria-label="${esc(t('sp_show'))}">${pg ? `<small class="rdc-pg">${esc(t('lb_hit', { n: pg }))}</small>` : ''}<div class="rdc-q">${multiline(c.front)}</div>${P.shown ? `<div class="rdc-a">${multiline(c.back)}</div>` : `<small class="rdc-hint">${esc(t('sp_hint'))}</small>`}</div>
+        <div class="rdc-rates${simple() ? ' one' : ''}">${P.shown ? rates : `<button type="button" class="primary" data-sp-show>${esc(t('sp_show'))}</button>`}</div></div>`;
+    }
+    const cs = deckCards(id).slice().reverse(), cn = countsOf(id), due = cn.all;
+    return `<div class="rdc-head"><b>${esc(d.name)}</b><small>${esc([countTxt(cn) || (cs.length ? t('fc_uptodate') : ''), tn('fc_cards_n', cs.length)].filter(Boolean).join(' · '))}</small></div>
+      <div class="fc2-two">${due ? `<button type="button" class="primary small" data-sp-review>${esc(t('fc_review'))} · ${due}</button>` : ''}<button type="button" class="small" data-sp-add aria-expanded="${!!P.add}">${esc(t('fc_add_card'))}</button></div>
+      ${P.add ? `<form class="fc-add" id="sp-add" autocomplete="off"><textarea name="front" rows="2" maxlength="${FRONT_MAX}" placeholder="${esc(t('fc_front'))}" required></textarea><textarea name="back" rows="3" maxlength="${BACK_MAX}" placeholder="${esc(t('fc_backside'))}" required></textarea><button type="submit" class="primary small">${esc(t('fc_add'))}</button></form>` : ''}
+      ${cs.length ? `<ul class="fc-list rdc-list">${cs.slice(0, 40).map(c => `<li><div class="fc-q">${multiline(c.front)}</div><div class="fc-a">${multiline(c.back)}</div><small>${esc(dueTxt(c))}</small></li>`).join('')}</ul>` : `<p class="hint">${esc(t('sp_none'))}</p>`}
+      <button type="button" class="link rdc-openlink" data-sp-open="${esc(id)}">${esc(t('sp_open'))}</button>`;
+  }
+  function panelRate(q) {
+    const P = pv; if (!P || !P.queue || !P.queue.length) return;
+    const id = P.queue.shift(), c = ST().cards.find(x => x.id === id); if (!c) return;
+    applyRate(c, q); P.done++; P.shown = false;
+    if (q === 1) P.queue.splice(Math.min(P.queue.length, 3), 0, id);
+    if (!P.queue.length) { const xp = Math.min(40, P.done); if (xp) ML.addXp(xp); emit('study:session', P.done); if (ML.sfx) ML.sfx('quest'); }
+    save();
+  }
+  ML.studyPanel = {
+    html: panelHtml,
+    busy: () => !!(pv && pv.queue && pv.queue.length),
+    stop: () => { if (pv) { pv.queue = null; pv.shown = false; } },
+    // a click in the column: true when the column must be drawn again
+    click(b) {
+      if (b.hasAttribute('data-sp-review') && pv) { pv.queue = queueFor(pv.deck); pv.total = pv.queue.length; pv.done = 0; pv.shown = false; return true; }
+      if (b.hasAttribute('data-sp-stop') && pv) { pv.queue = null; return true; }
+      if (b.hasAttribute('data-sp-show') && pv) { pv.shown = true; return true; }
+      if (b.dataset.spRate && pv) { panelRate(+b.dataset.spRate); return true; }
+      if (b.hasAttribute('data-sp-add') && pv) { pv.add = !pv.add; return true; }
+      if (b.dataset.spOpen) { ML.studyOpenDeck(b.dataset.spOpen); return false; }
+      return false;
+    },
+    flip() { if (pv && pv.queue && pv.queue.length) { pv.shown = !pv.shown; return true; } return false; },
+    submit(f) {
+      if (f.id !== 'sp-add' || !pv) return false;
+      const front = f.front.value.trim(), back = f.back.value.trim(); if (!front || !back) return true;
+      addCard(pv.deck, front, back); save(); toast(t('fc_added'), { key: 'spadd' }); return true;
+    },
+    key(e) {
+      if (!pv || !pv.queue || !pv.queue.length) return false;
+      if (e.key === ' ' || e.key === 'Enter') { if (!pv.shown) pv.shown = true; else panelRate(3); return true; }
+      if (pv.shown && e.key.length === 1 && '1234'.includes(e.key)) { panelRate(+e.key); return true; }
+      return false;
+    },
+  };
+
+  /* Phone strip (under 900 px): the Study sections in one row at the top of each of them, so Cards → Library is one tap */
+  const STRIP = [['study', 'tab_cards'], ['lib', 'fc2_lib'], ['notes', 'tab_notes'], ['subjects', 'tab_subjects'], ['shome', 'fc2_more']];
+  const STRIP_IN = ['tab-study', 'tab-lib', 'tab-notes', 'tab-subjects', 'tab-lectures', 'tab-learn', 'tab-room'];
+  function placeStrips() {
+    const here = S.tab === 'study' && ST().tool !== 'cards' ? 'shome' : STRIP.some(x => x[0] === S.tab) ? S.tab : 'shome';
+    const html = STRIP.map(([k, l]) => `<button type="button" data-sx="${k}"${k === here ? ' aria-current="page"' : ''}>${esc(t(l))}</button>`).join('');
+    STRIP_IN.forEach(id => {
+      const p = $(id); if (!p) return;
+      let s = p.querySelector(':scope > .sx-strip');
+      if (!s) { s = document.createElement('nav'); s.className = 'sx-strip'; p.prepend(s); }
+      s.setAttribute('aria-label', t('fc2_strip'));
+      if (s.dataset.h !== html) { s.innerHTML = html; s.dataset.h = html; }
+    });
+  }
+  on('tab', placeStrips); on('started', placeStrips); on('render', placeStrips);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.sx-strip [data-sx]'); if (!b) return;
+    const k = b.dataset.sx;
+    if (k === 'study' && ST().tool !== 'cards') { ST().tool = 'cards'; save(); }
+    ML.setTab(k);
+    if (k === 'study') render();
   });
   ML.renderStudy = render;
 })();

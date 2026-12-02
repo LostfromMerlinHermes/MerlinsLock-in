@@ -7,7 +7,7 @@
 
   ML.addStrings({
     fr: {
-      tab_focus: 'Progrès', tab_health: 'Bien-être', tab_screen: 'Temps d’écran', grp_progress: 'Progression', grp_well: 'Bien-être', grp_more: 'Plus',
+      tab_focus: 'Stats', tab_health: 'Bien-être', tab_screen: 'Temps d’écran', grp_progress: 'Progression', grp_well: 'Bien-être', grp_more: 'Plus',
       pg_since: 'depuis la rentrée, sur {n} semaines', pg_none: 'Ta première session lancera tes progrès.', pg_days: '{n} jours (record {b})', pg_flow_wk: 'Sessions Flow cette semaine', pg_of: '{a} sur {b}',
       pg_span: 'Durée sans décrocher', pg_span_was: '(il y a un mois : {m})', pg_span_none: 'encore quelques sessions', pg_bonus: 'Bonus de Flow en cours', pg_bonus_0: 'pas encore',
       pg_level: 'Niveau', pg_xp_left: '{n} XP avant {name}.', pg_ach: 'Succès, {a} sur {b}', pg_set_h: 'Objectif et affichage', pg_set_goal: 'Objectif', gp_set: 'Ce que tu cherches', gp_p: 'Ça règle ton objectif du jour et ce que Toi met en avant. Tu peux changer dans Réglages.', gp_skip: 'Passer',
@@ -31,7 +31,7 @@
       pj_trend: 'Tendances, 12 semaines', pj_trend_p: 'Les heures de chaque semaine. À droite, la moyenne des 4 dernières.', pj_wk: '{m} / sem.',
     },
     en: {
-      tab_focus: 'Progress', tab_health: 'Wellbeing', tab_screen: 'Screen time', grp_progress: 'Progress', grp_well: 'Wellbeing', grp_more: 'More',
+      tab_focus: 'Stats', tab_health: 'Wellbeing', tab_screen: 'Screen time', grp_progress: 'Progress', grp_well: 'Wellbeing', grp_more: 'More',
       pg_since: 'since the school year began, over {n} weeks', pg_none: 'Your first session starts your progress.', pg_days: '{n} days (record {b})', pg_flow_wk: 'Flow sessions this week', pg_of: '{a} of {b}',
       pg_span: 'You hold without a distraction', pg_span_was: '(a month ago: {m})', pg_span_none: 'a few more sessions', pg_bonus: 'Current Flow bonus', pg_bonus_0: 'not yet',
       pg_level: 'Level', pg_xp_left: '{n} XP to {name}.', pg_ach: 'Achievements, {a} of {b}', pg_set_h: 'Goal and display', pg_set_goal: 'Goal', gp_set: 'What you are here for', gp_p: 'It sets your daily goal and what You puts first. You can change it in Settings.', gp_skip: 'Skip',
@@ -243,6 +243,7 @@
     const tryM = sp.now ? Math.min(120, Math.ceil((sp.now + 1) / 5) * 5) : 0, start = S.goalProfile === 'start';
     const line = (label, val) => `<li><span>${esc(label)}</span><b>${esc(val)}</b></li>`;
     const lines = [
+      yr.mins ? line(t('sx_year'), t('sx_year_v', { m: fmtDur(yr.mins), n: yr.weeks })) : '',
       line(t('fc_today'), g ? t('fc_goal', { m: fmtDur(m), g: fmtDur(g) }) : fmtDur(m)),
       start ? '' : line(t('fc_streak'), t('pg_days', { n: st.cur, b: st.best })),
       S.comebacks ? line(t('fc_returns'), String(S.comebacks)) : '',
@@ -253,7 +254,7 @@
     const det = (k, title, body) => `<details class="g-card y-det" data-det="${k}" ${openDet.has(k) ? 'open' : ''}><summary>${esc(title)}</summary>${openDet.has(k) ? body() : ''}</details>`;
     const ach = ML.achInfo ? ML.achInfo() : null;
     const html = `<div class="y-page pg">
-      <p class="yl-big">${yr.mins ? `<b data-count="${yr.mins}" data-fmt="m">${esc(fmtDur(yr.mins))}</b> ${esc(t('pg_since', { n: yr.weeks }))}` : esc(t('pg_none'))}</p>
+      <div id="sx-me"></div>
       <ul class="yl">${lines}</ul>
       <p class="insight">${esc(t('fc_rule'))}</p>
       <div class="y-btns">${tryM ? `<button type="button" class="primary" data-span="${tryM}">${esc(t('fc_span_try', { m: fmtDur(tryM) }))}</button>` : ''}<button type="button" class="ghost" data-stuck>${esc(t('st_btn'))}</button></div>
@@ -267,6 +268,7 @@
     </div>`;
     if (el.dataset.h === html) return;
     el.innerHTML = html; el.dataset.h = html;
+    if (ML.statsMount) ML.statsMount($('sx-me'), ML.statsOwn()); // stats.js: week / month bars, the day's sessions, the share
     countUp(el);
   }
   // Asked once, never on first contact (pro pass D7): only after 5 sessions, when You opens. Until then You

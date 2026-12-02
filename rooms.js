@@ -23,7 +23,7 @@
       rm_quiz: 'Quiz de salle', rm_quiz_deck: 'Paquet', rm_quiz_go: 'Lancer le quiz', rm_quiz_prem: 'Avec Premium, l’hôte lance un quiz sur un paquet pendant la pause. Tout le monde peut y répondre.', rm_quiz_q: 'Question {i} sur {n}', rm_quiz_show: 'Voir la réponse', rm_quiz_knew: 'Je savais', rm_quiz_not: 'Je ne savais pas', rm_quiz_done: 'Tu as fini : {s} sur {n}', rm_quiz_end: 'Terminer le quiz', rm_quiz_nocards: 'Ce paquet n’a pas de carte.',
       rm_history: 'Historique', rm_history_v: '{h} de focus lancées, {n} sessions', rm_history_prem: 'Avec Premium : jusqu’à 25 personnes, l’historique et les sessions planifiées.', rm_next: 'Prochaine session', rm_next_set: 'Planifier', rm_next_at: 'Prochaine session : {d}', rm_next_clear: 'Annuler',
       rm_untitled: 'Sans titre', rm_gone: 'Tu n’es plus dans cette salle.', rm_join_slow: 'Trop de codes essayés. Réessaie dans 10 minutes.', rm_sql: 'Cette partie demande la mise à jour de la base (room-chat.sql).',
-      rm_v_session: 'Session', rm_v_chat: 'Chat', rm_v_docs: 'Documents', rm_v_note: 'Note',
+      rm_v_session: 'Session', rm_v_chat: 'Chat', rm_v_docs: 'Documents', rm_v_note: 'Note', rm_v_tasks: 'Tâches', rm_v_shared: 'Partagé', rm_v_more: 'Plus', rm_of_mins: 'sur {m} min', rm_quiet_line: 'Le chat s’ouvre à la pause.', rm_people: 'Dans la salle',
       rm_chat_ph: 'Écrire un message', rm_chat_send: 'Envoyer', rm_chat_none: 'Aucun message pour l’instant.', rm_chat_slow: 'Trop de messages d’un coup. Attends une minute.', rm_quiet: 'Quiet chat : pendant le Focus, les messages attendent la pause', rm_quiet_on: 'Quiet chat activé par l’hôte : les messages attendent la pause.',
       rm_quiet_new_one: '1 nouveau message', rm_quiet_new: '{n} nouveaux messages', rm_quiet_none: 'Rien de nouveau', rm_quiet_h: 'Ils s’ouvrent à la pause.', rm_quiet_ph: 'Écrire, envoyé à la pause', rm_quiet_keep: 'Garder', rm_held: 'Part à la pause',
       rm_remove: 'Retirer', rm_removed_msg: 'Message retiré', rm_report: 'Signaler', rm_reported: 'Signalé', rm_report_sent: 'Signalement envoyé.',
@@ -46,7 +46,7 @@
       rm_quiz: 'Room quiz', rm_quiz_deck: 'Deck', rm_quiz_go: 'Start the quiz', rm_quiz_prem: 'With Premium, the host starts a quiz on a deck during the break. Anyone can answer.', rm_quiz_q: 'Question {i} of {n}', rm_quiz_show: 'Show the answer', rm_quiz_knew: 'I knew it', rm_quiz_not: 'I didn’t know', rm_quiz_done: 'You finished: {s} of {n}', rm_quiz_end: 'End the quiz', rm_quiz_nocards: 'This deck has no cards.',
       rm_history: 'History', rm_history_v: '{h} of focus started, {n} sessions', rm_history_prem: 'With Premium: up to 25 people, history and planned sessions.', rm_next: 'Next session', rm_next_set: 'Plan', rm_next_at: 'Next session: {d}', rm_next_clear: 'Cancel',
       rm_untitled: 'Untitled', rm_gone: 'You are no longer in this room.', rm_join_slow: 'Too many codes tried. Try again in 10 minutes.', rm_sql: 'This part needs the database update (room-chat.sql).',
-      rm_v_session: 'Session', rm_v_chat: 'Chat', rm_v_docs: 'Documents', rm_v_note: 'Note',
+      rm_v_session: 'Session', rm_v_chat: 'Chat', rm_v_docs: 'Documents', rm_v_note: 'Note', rm_v_tasks: 'Tâches', rm_v_shared: 'Partagé', rm_v_more: 'Plus', rm_of_mins: 'sur {m} min', rm_quiet_line: 'Le chat s’ouvre à la pause.', rm_people: 'Dans la salle',
       rm_chat_ph: 'Write a message', rm_chat_send: 'Send', rm_chat_none: 'No messages yet.', rm_chat_slow: 'Too many messages at once. Wait a minute.', rm_quiet: 'Quiet chat: during Focus, messages wait for the break', rm_quiet_on: 'Quiet chat is on, set by the host: messages wait for the break.',
       rm_quiet_new_one: '1 new message', rm_quiet_new: '{n} new messages', rm_quiet_none: 'Nothing new', rm_quiet_h: 'They open at the break.', rm_quiet_ph: 'Write, sent at the break', rm_quiet_keep: 'Keep', rm_held: 'Goes at the break',
       rm_remove: 'Remove', rm_removed_msg: 'Message removed', rm_report: 'Report', rm_reported: 'Reported', rm_report_sent: 'Report sent.',
@@ -67,7 +67,7 @@
   let room = null, members = [], tasks = [], tasksOk = true, lastErr = false, pollT = null, tickT = null, lastStartAt = null;
   let trees = [], treesOk = true, treeSent = null; // the shared grove (tree.js); its table is separate, so a server without it changes nothing else
   let quizSt = { id: null, i: 0, score: 0, shown: false }; // my progress in the room's quiz
-  let view = 'session', extraOk = true, pollN = 0, msgs = [], msgAt = null, items = [], note = null, noteBody = '', noteEdit = null, recap = [], lastCall = null, lastQuiet = false;
+  let view = 'tasks', extraOk = true, pollN = 0, msgs = [], msgAt = null, items = [], note = null, noteBody = '', noteEdit = null, recap = [], lastCall = null, lastQuiet = false;
   const reported = new Set(), copied = new Set(); // this session only: the server has the real list
   const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => ALPH[b % ALPH.length]).join('');
@@ -109,7 +109,7 @@
   function forget() {
     R().code = null; R().held = []; R().sess = null; R().seen = null;
     room = null; members = []; tasks = []; trees = []; treeSent = null;
-    msgs = []; msgAt = null; items = []; note = null; noteBody = ''; noteEdit = null; recap = []; lastCall = null; view = 'session'; extraOk = true; pollN = 0;
+    msgs = []; msgAt = null; items = []; note = null; noteBody = ''; noteEdit = null; recap = []; lastCall = null; view = 'tasks'; extraOk = true; pollN = 0;
     save();
   }
   // A missing table or function answers 404 (400 on older servers): that means room-chat.sql has not run. Anything else is a passing failure.
@@ -138,8 +138,8 @@
     if (!extraOk && !slow) return;
     try {
       await pullChat();
-      if (slow || view === 'docs') await pullItems();
-      if (slow || view === 'note') await pullNote();
+      if (slow || view === 'shared') await pullItems();
+      if (slow || view === 'shared') await pullNote();
       if (slow && !focusOn()) recap = await rest('/rest/v1/room_recaps?select=session_id,user_id,name,mins,done&room_code=eq.' + R().code) || [];
       extraOk = true;
     } catch (e) { if (notThere(e)) extraOk = false; }
@@ -490,20 +490,38 @@
       <form class="sr-form" id="rm-join" autocomplete="off"><input type="text" id="rm-code" maxlength="6" placeholder="${esc(t('rm_code_ph'))}" autocapitalize="characters" spellcheck="false"><button type="submit" class="small">${esc(t('rm_join'))}</button></form>`;
     const T = room.timer || {}, clock = clockOf(T), active = T.endAt && T.endAt > Date.now();
     const call = currentCall(), n = unread(), docsN = items.filter(x => x.kind !== 'call').length;
-    const views = [['session', t('rm_v_session')], ['chat', t('rm_v_chat') + (n && view !== 'chat' ? ' · ' + n : '')], ['docs', t('rm_v_docs') + (docsN ? ' · ' + docsN : '')], ['note', t('rm_v_note')]];
-    return `<div class="rm-card">
+    const views = [['tasks', t('rm_v_tasks')], ['chat', t('rm_v_chat') + (n && view !== 'chat' ? ' · ' + n : '')], ['shared', t('rm_v_shared') + (docsN ? ' · ' + docsN : '')], ['more', t('rm_v_more')]];
+    // Room A (proposals/social-v2): the shared timer is a dial and the people sit on its edge; from 900 px each one has a desk beside it
+    const ppl = members.map(m => ({ m, st: fresh(m) ? m.status : 'away', mine: m.user_id === me().id }))
+      .sort((a, b) => (b.mine - a.mine) || ((a.st === 'away') - (b.st === 'away')));
+    const ini = s => { const w = (s || '?').trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase() || '?'; };
+    const onDial = ppl.slice(0, 12), more = ppl.length - onDial.length;
+    const badges = onDial.map((p, i) => `<span class="rm-av st-${p.st}${p.mine ? ' me' : ''}" style="--a:${Math.round(i * 360 / (onDial.length + (more ? 1 : 0)) - 40)}deg" title="${esc(p.m.name)} · ${esc(t('rm_' + p.st))}">${esc(ini(p.m.name))}</span>`).join('')
+      + (more ? `<span class="rm-av more" style="--a:${Math.round(onDial.length * 360 / (onDial.length + 1) - 40)}deg">+${more}</span>` : '');
+    const desks = ppl.map(p => `<li class="rm-desk st-${p.st}${p.mine ? ' me' : ''}"><span class="rm-ring"><span>${esc(ini(p.m.name))}</span></span>
+      <b>${esc(p.mine ? t('gr_you') : p.m.name)}</b><small>${esc(t('rm_' + p.st))}${p.m.user_id === room.host ? ' · ' + esc(t('rm_host')) : ''}</small></li>`).join('');
+    return `<div class="rm-card rm2${active ? ' run ' + T.mode : ''}">
       <div class="rm-head"><div><span class="label">${esc(t('st_room'))}</span><h3>${esc(room.name || t('st_room'))}</h3></div>
         <button type="button" class="rm-code" id="rm-copy" title="${esc(t('rm_copy'))}"><small>${esc(t('rm_code'))}</small><b>${esc(room.code)}</b></button></div>
-      <div class="rm-timer ${active ? 'on ' + T.mode : ''}"><span class="state">${esc(active ? t(T.mode === 'focus' ? 'rm_focus_lbl' : 'rm_break_lbl') : t('rm_timer_idle'))}</span>
-        <div class="rm-clock" id="rm-clock">${active ? clock : '--:--'}</div></div>
+      <div class="rm-stage">
+        <div class="rm-dial" role="timer" aria-label="${esc(active ? t(T.mode === 'focus' ? 'rm_focus_lbl' : 'rm_break_lbl') : t('rm_timer_idle'))}">
+          <svg viewBox="0 0 220 220" aria-hidden="true"><circle class="rm-trk" cx="110" cy="110" r="96"/><circle class="rm-arc" cx="110" cy="110" r="96" pathLength="100"/></svg>
+          ${badges}
+          <div class="rm-mid"><span class="state">${esc(active ? t(T.mode === 'focus' ? 'rm_focus_lbl' : 'rm_break_lbl') : t('rm_timer_idle'))}</span>
+            <div class="rm-clock" id="rm-clock">${active ? clock : '--:--'}</div>${active && T.mins ? `<small>${esc(t('rm_of_mins', { m: T.mins }))}</small>` : ''}</div>
+        </div>
+        <div class="rm-deskbox"><span class="label">${esc(t('rm_people'))} · ${esc(t('rm_cap', { n: members.filter(fresh).length, m: capOf(room) }))}</span><ul class="rm-desks">${desks}</ul></div>
+      </div>
+      <div class="rm-leg" aria-hidden="true"><span class="st-focus"><i></i>${esc(t('rm_focus'))}</span><span class="st-break"><i></i>${esc(t('rm_break'))}</span><span class="st-away"><i></i>${esc(t('rm_away'))}</span></div>
       ${isHost() ? `<div class="chips rm-ctrl">${[25, 50, 90].map(m => `<button type="button" class="chip-btn" data-rmfocus="${m}">${esc(t('rm_start_focus', { m }))}</button>`).join('')}
         ${[5, 10].map(m => `<button type="button" class="chip-btn" data-rmbreak="${m}">${esc(t('rm_start_break', { m }))}</button>`).join('')}
         ${active ? `<button type="button" class="chip-btn" data-rmstop>${esc(t('rm_stop'))}</button>` : ''}</div>` : ''}
       <label class="opt"><input type="checkbox" id="rm-follow" ${R().follow ? 'checked' : ''}> ${esc(t('rm_follow'))}</label>
       ${call ? `<div class="rm-callbar"><span>${esc(t('rm_call_by', { n: call.name }))}</span><a class="rm-call" href="${esc(safeUrl(call.url))}" target="_blank" rel="noopener noreferrer">${esc(t('rm_call_join'))}</a>${canDrop(call) ? `<button type="button" class="small ghost" data-rmitem-del="${esc(call.id)}">${esc(t('rm_call_end'))}</button>` : ''}</div>` : ''}
       ${recapHtml()}
-      <div class="seg-toggle rm-seg" role="group">${views.map(([k, l]) => `<button type="button" data-rmview="${k}" aria-pressed="${view === k}">${esc(l)}</button>`).join('')}</div>
-      ${view === 'chat' ? chatHtml() : view === 'docs' ? docsHtml() : view === 'note' ? noteHtml() : `${tasksHtml()}${quizHtml()}${callHtml()}${membersHtml()}${groveHtml()}${historyHtml()}`}
+      <div class="rm-tabs" role="group">${views.map(([k, l]) => `<button type="button" data-rmview="${k}" aria-pressed="${view === k}">${esc(l)}</button>`).join('')}</div>
+      ${view === 'chat' ? chatHtml() : view === 'shared' ? `${docsHtml()}${noteHtml()}` : view === 'more' ? `${callHtml()}${quizHtml()}${membersHtml()}${groveHtml()}${historyHtml()}` : tasksHtml()}
+      ${view !== 'chat' && quietNow() ? `<p class="rm-quietline"><i></i>${esc(t('rm_quiet_line'))}</p>` : ''}
       <button type="button" class="small ghost danger" id="rm-leave">${esc(isHost() ? t('rm_close') : t('rm_leave'))}</button>
     </div>`;
   }
@@ -519,12 +537,20 @@
       const list = $('rm-chat-list'); if (list) list.scrollTop = stick ? list.scrollHeight : top;
       const ta = $('rm-note-in'); if (ta && noteEdit && document.activeElement !== ta && !ta.value) ta.value = noteEdit.text;
     }
+    setLeft();
     mountGrove();
+  }
+  // What is left of the shared round, for the dial's arc and the desks' rings (set here so a poll does not repaint the page)
+  function setLeft() {
+    const card = host.querySelector('.rm2'); if (!card) return;
+    const T = room && room.timer, on = T && T.endAt > Date.now() && T.endAt > T.startAt;
+    card.style.setProperty('--left', on ? Math.max(0, Math.min(1, (T.endAt - Date.now()) / (T.endAt - T.startAt))).toFixed(4) : '0');
   }
   function renderIfOpen() { if (S.tab === 'room') paint(); }
   function tick() {
     if (S.tab !== 'room') { clearInterval(tickT); return; }
     const c = $('rm-clock'); if (c && room && room.timer && room.timer.endAt > Date.now()) c.textContent = clockOf(room.timer);
+    setLeft();
     const q = quietNow(); // the end of the shared Focus opens the chat at once, not at the next poll
     if (q !== lastQuiet) { lastQuiet = q; trackSess(); flushHeld().then(renderIfOpen).catch(() => {}); renderIfOpen(); }
   }
@@ -571,9 +597,9 @@
       return;
     }
     if (b.dataset.rmview) {
-      if (view === 'note' && b.dataset.rmview !== 'note') noteRelease();
+      if (view === 'shared' && b.dataset.rmview !== 'shared') noteRelease();
       view = b.dataset.rmview; if (view === 'chat' && !quietNow() && msgs.length) { R().seen = msgs[msgs.length - 1].created_at; save(); }
-      paint(true); if (view === 'docs' || view === 'note') pullExtras(true).then(renderIfOpen);
+      paint(true); if (view === 'shared') pullExtras(true).then(renderIfOpen);
       return;
     }
     if (b.dataset.rmmsgDel) { dropMsg(b.dataset.rmmsgDel).catch(fail); return; }

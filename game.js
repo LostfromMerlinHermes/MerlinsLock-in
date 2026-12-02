@@ -479,7 +479,10 @@
   // Theme-specific screen transition (ripple, glitch, moonlight bloom, pixel wipe, fog roll)
   let fxT = null;
   function playTransition(th) {
-    const el = $('theme-fx'); if (!el || ML.reducedMotion()) return;
+    const el = $('theme-fx'); if (!el) return;
+    // 3.128: eight worlds have their own canvas arrival (transitions.js), with a plain fade under reduced motion
+    if (ML.worldTransition && ML.worldTransition(th)) { if (!previewMood) sfx(th === 'netrunner' ? 'level' : 'quest'); return; }
+    if (ML.reducedMotion()) return;
     el.classList.remove('play'); clearTimeout(fxT);
     // started two frames later: a world's first frame can be heavy (Washi paints its brushes and landscape), and an
     // animation started before it would be almost over by the time the screen is drawn again

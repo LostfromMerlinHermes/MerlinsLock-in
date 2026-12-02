@@ -536,12 +536,24 @@
   const htmlEl = document.documentElement, ICO = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const wide = () => innerWidth >= 900;
   let cur = null, pane = 'doc', side = 'notes', release = null, from = null, url = null, pdfDoc = null, pdfMode = '', lastSel = '', obs = null, pageObs = null, zoomBase = 1, cardDraft = null, renderTok = 0, vmenu = false;
+  // 3.129 (Cards v2): pinDeck = the deck chosen in the Cards column (else it follows the page), shownDeck = the deck drawn there now
+  let pinDeck = '', shownDeck = '', newDeckOpen = false;
   const imgCache = new Map(); // page number → where it draws pictures (Dark keeps their colours)
   const isSheet = () => cur && cur.kind === 'sheet';
 
   ML.libCount = () => (docs ? docs.length : 0);
   ML.libDocs = () => load().then(() => docs || []); // the search bar (search.js)
-  ML.libOpen = id => { ML.setTab('lib'); openReader(id); };
+  ML.libOpen = (id, page) => { ML.setTab('lib'); load().then(() => openReader(id, page)); };
+  // For the Cards tab: is this document on this device (null while the Library has not loaded), the list (loads it once)
+  let listAsked = false;
+  ML.libHas = id => (docs ? docs.some(d => d.id === id) : (ML.libList(), null));
+  ML.libList = () => { if (!docs && !listAsked) { listAsked = true; load().then(() => emit('lib:list')); } return docs || []; };
+  ML.libClose = () => { if (cur) closeReader(); };
+  // A deck's « Open »: the document at the deck's first page, with that deck in the Cards column
+  ML.libOpenCards = (id, deckId, page) => load().then(() => {
+    if (!(docs || []).some(d => d.id === id)) { toast(t('rd2_gone')); return; }
+    ML.setTab('lib'); openReader(id, page || 0, { deck: deckId });
+  });
   // Subjects (3.111, D1): a document's subject is its own (d.subject, on this device like the rest of its record), else
   // the subject named like its folder or one of the folders above it
   const subjectOfDoc = d => {
@@ -553,10 +565,16 @@
   ML.libSubjectOf = subjectOfDoc;
   ML.libDocsOf = subj => load().then(() => (docs || []).filter(d => subjectOfDoc(d) === subj));
   ML.libSetSubject = (id, subj) => load().then(() => { const d = (docs || []).find(x => x.id === id); if (!d) return; if (subj) d.subject = subj; else delete d.subject; putDoc(d).catch(() => {}); emit('lib:subject'); });
-  async function openReader(id, page) {
+  async function openReader(id, page, o = {}) {
     const d = (docs || []).find(x => x.id === id); if (!d) return;
     if (cur) closeReader(true);
-    cur = d; pane = 'doc'; side = 'notes'; lastSel = ''; cardDraft = null; sel = null; sheetSt = null;
+    cur = d; pane = 'doc'; lastSel = ''; cardDraft = null; sel = null; sheetSt = null;
+    // 3.129: the side column remembers Cards / Notes / closed (S.lib.side); a deck's « Open » shows its cards
+    side = o.deck ? 'cards' : ['cards', 'notes', ''].includes(L().side) ? L().side : 'cards';
+    pinDeck = o.deck || ''; shownDeck = ''; newDeckOpen = false;
+    if (ML.studyPanel) ML.studyPanel.stop();
+    // Before 3.129 a document had one deck (d.deck, on this device): that deck now says it comes from the whole document
+    if (d.deck && ML.studyDeckInfo && ML.studyDeckInfo(d.deck).exists && !ML.studyDocDecks(d.id).length) ML.studyLinkDeck(d.deck, { doc: d.id, name: d.name });
     if (page) { d.page = page; d.at = null; }
     d.opened = Date.now(); saveDocSoon(d);
     from = document.activeElement;
@@ -593,24 +611,26 @@
 
   function renderReader() {
     const d = cur, W = wide(), sheet = isSheet();
-    const pdf = d.kind === 'pdf';
-    const tabs = sheet ? [['doc', 'rd_sheet'], ['cards', 'rd_cards']] : [['doc', 'rd_doc'], ['notes', 'rd_notes'], ...(pdf ? [['marks', 'rd_marks']] : []), ['cards', 'rd_cards']];
-    const sides = sheet ? [['cards', 'rd_cards']] : [['notes', 'rd_notes'], ...(pdf ? [['marks', 'rd_marks']] : []), ['cards', 'rd_cards']];
-    if (sheet) side = 'cards';
+    // 3.129 (Cards v2): phones get three tabs (Document, Cards, Notes; Passages sit at the top of Notes). From 900 px the
+    // Cards and Notes buttons of the top bar open the column beside the document, or close it (the document takes the width).
+    const tabs = sheet ? [['doc', 'rd_sheet'], ['cards', 'rd_cards']] : [['doc', 'rd_doc'], ['cards', 'rd_cards'], ['notes', 'rd_notes']];
+    const sides = sheet ? [['cards', 'rd_cards']] : [['cards', 'rd_cards'], ['notes', 'rd_notes']];
+    if (sheet && side === 'notes') side = 'cards';
     rd.classList.toggle('wide', W);
+    rd.classList.toggle('rd-noside', W && !side);
     rd.style.setProperty('--rd-split', (L().split || .62));
     rd.innerHTML = `<header class="rd-top">
         <button type="button" class="ghost icon-only" data-rd-close aria-label="${esc(t('rd_close'))}">${ICO('M15 5l-7 7 7 7')}</button>
         <input type="text" class="rd-title" id="rd-name" maxlength="120" value="${esc(d.name)}" aria-label="${esc(t('lb_rename'))}">
         <div class="rd-tools" id="rd-tools">${toolsHtml()}</div>
-        ${W ? '' : `<div class="rd-timer rd-timer-mini">${timerHtml()}</div>`}
+        ${W ? `<div class="rd-sidet" role="group">${sides.map(([k, l]) => `<button type="button" class="small" data-rd-sidet="${k}" aria-pressed="${side === k}">${esc(t(l))}</button>`).join('')}</div>` : ''}
+        <div class="rd-timer rd-timer-mini">${timerHtml()}</div>
       </header>
       ${W ? '' : `<div class="seg-toggle rd-seg" role="group">${tabs.map(([k, l]) => `<button type="button" data-rd-pane="${k}" aria-pressed="${pane === k}">${esc(t(l))}</button>`).join('')}</div>`}
       <div class="rd-body">
         <section class="rd-doc" id="rd-doc" ${!W && pane !== 'doc' ? 'hidden' : ''}></section>
         ${W ? `<div class="rd-split" id="rd-split" role="separator" aria-orientation="vertical" aria-label="${esc(t('rd_resize'))}" tabindex="0"></div>` : ''}
         <aside class="rd-side" ${!W && pane === 'doc' ? 'hidden' : ''}>
-          ${W ? `<div class="rd-timer rd-timer-big">${timerHtml()}</div>${sides.length > 1 ? `<div class="seg-toggle rd-seg" role="group">${sides.map(([k, l]) => `<button type="button" data-rd-side="${k}" aria-pressed="${side === k}">${esc(t(l))}</button>`).join('')}</div>` : ''}` : ''}
           <div class="rd-sidebody" id="rd-sidebody">${sideHtml(W ? side : pane)}</div>
         </aside>
       </div>
@@ -692,13 +712,14 @@
     obs = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) paintPage(e.target, tok); else unpaintPage(e.target); }), { root: sc, rootMargin: '700px 0px' });
     pageObs = new IntersectionObserver(es => {
       let best = null; es.forEach(e => { if (e.isIntersecting && (!best || e.intersectionRatio > best.intersectionRatio)) best = e; });
-      if (best && cur) { cur.page = +best.target.dataset.p; saveDocSoon(cur); const inp = $('rd-page'); if (inp && document.activeElement !== inp) inp.value = cur.page; }
+      if (best && cur) { const was = cur.page; cur.page = +best.target.dataset.p; saveDocSoon(cur); const inp = $('rd-page'); if (inp && document.activeElement !== inp) inp.value = cur.page; if (was !== cur.page) pageMoved(); }
     }, { root: sc, threshold: [.3, .6] });
     sc.querySelectorAll('.rd-pg').forEach(f => { obs.observe(f); pageObs.observe(f); });
     // back where the reader left this document: the page at the top of the view, how far into it, how far right
     const at = d.at && d.at.p ? d.at : { p: d.page || 1, y: 0, x: 0 };
     goPage(at.p, true, at.y);
     if (at.x) sc.scrollLeft = at.x * (sc.scrollWidth - sc.clientWidth);
+    pageMoved(); // the side column was drawn before the page count was known
   }
   const topOf = (sc, f) => f.offsetTop - sc.offsetTop;
   function goPage(n, instant, y) {
@@ -760,26 +781,74 @@
     const d = cur;
     if (k === 'notes') {
       const marks = [...new Set([...(d.notes || '').matchAll(/\[p\.\s*(\d+)\]/g)].map(m => +m[1]))].sort((a, b) => a - b);
-      return `<div class="rd-notebar">${d.kind === 'pdf' ? `<button type="button" class="small" data-rd-mark>${esc(t('rd_mark'))}</button>` : ''}<button type="button" class="small ghost" data-rd-tonb ${d.notes ? '' : 'disabled'}>${esc(t('rd_to_nb'))}</button></div>
+      // 3.129: the highlighted passages sit at the top of Notes (they had their own tab), folded once there are many
+      const ms = d.kind === 'pdf' ? marksOf(d).length : 0;
+      return `${ms ? `<details class="rd-pass"${ms <= 4 ? ' open' : ''}><summary>${esc(t('rd_marks'))} · ${ms}</summary>${marksHtml()}</details>` : ''}
+        <div class="rd-notebar">${d.kind === 'pdf' ? `<button type="button" class="small" data-rd-mark>${esc(t('rd_mark'))}</button>` : ''}<button type="button" class="small ghost" data-rd-tonb ${d.notes ? '' : 'disabled'}>${esc(t('rd_to_nb'))}</button></div>
         ${marks.length ? `<div class="rd-marks" id="rd-marks">${marks.map(p => `<button type="button" class="lb-chip" data-rd-jump="${p}">${esc(t('lb_hit', { n: p }))}</button>`).join('')}</div>` : '<div class="rd-marks" id="rd-marks" hidden></div>'}
         <textarea id="rd-notes" class="rd-notes" placeholder="${esc(t('rd_notes_ph'))}">${esc(d.notes || '')}</textarea>`;
     }
-    if (k === 'marks') return marksHtml();
-    if (k === 'cards') {
-      const info = d.deck ? ML.studyDeckInfo(d.deck) : null, cards = info && info.exists ? info.cards : [], dr = cardDraft || {};
-      return `<form class="fc-add rd-cardform" id="rd-cardform" autocomplete="off">
-          <textarea name="front" rows="2" maxlength="2000" placeholder="${esc(t('rd_card_front'))}" required>${esc(dr.front || '')}</textarea>
-          <textarea name="back" rows="3" maxlength="4000" placeholder="${esc(t('rd_card_back'))}" required>${esc(dr.back || '')}</textarea>
-          <button type="submit" class="primary small">${esc(t('rd_card_add'))}</button></form>
-        ${cards.length ? `<button type="button" class="small ${info.due ? 'primary' : ''}" data-rd-review ${info.due ? '' : 'disabled'}>${esc(t('rd_review'))}${info.due ? ' · ' + esc(t('rd_due', { n: info.due })) : ''}</button>
-          <ul class="fc-list rd-cards">${cards.slice(0, 40).map(c => `<li><div class="fc-q">${esc(c.front).replace(/\n/g, '<br>')}</div><div class="fc-a">${esc(c.back).replace(/\n/g, '<br>')}</div></li>`).join('')}</ul>` : `<p class="hint">${esc(t('rd_card_none'))}</p>`}`;
-    }
+    if (k === 'cards') return cardsSideHtml();
     return '';
   }
-  const refreshSide = () => { if (!cur) return; const el = $('rd-sidebody'); if (el) el.innerHTML = sideHtml(wide() ? side : pane); };
+  /* ---------- The Cards column (3.129, Cards v2): the real deck beside the document ----------
+     The deck shown is the one chosen in the menu (pin), else the deck of the page being read (ML.studyDeckForPage: the
+     narrowest page range holding it, else a deck for the whole document). Turning pages swaps it, never during a review. */
+  ML.addStrings({
+    fr: { rd2_follow: 'Suivre la page', rd2_newopt: 'Nouveau paquet…', rd2_page: 'Page {n}', rd2_nodeck: 'Aucun paquet ne couvre la page {n}.', rd2_new_h: 'Un paquet pour ce document',
+      rd2_name: 'Nom du paquet', rd2_all: 'Tout le document', rd2_part: 'Des pages', rd2_from: 'de', rd2_to: 'à', rd2_create: 'Créer le paquet', rd2_link: 'Ou relier un paquet existant',
+      rd2_pick: 'Choisir…', rd2_linked: 'Paquet relié à ce document', rd2_gone: 'Ce document n’est pas sur cet appareil.', rd2_part_btn: 'Paquet pour cette partie', rd2_deck: 'Paquet' },
+    en: { rd2_follow: 'Follow the page', rd2_newopt: 'New deck…', rd2_page: 'Page {n}', rd2_nodeck: 'No deck covers page {n}.', rd2_new_h: 'A deck for this document',
+      rd2_name: 'Deck name', rd2_all: 'Whole document', rd2_part: 'Some pages', rd2_from: 'from', rd2_to: 'to', rd2_create: 'Create the deck', rd2_link: 'Or link a deck you have',
+      rd2_pick: 'Pick…', rd2_linked: 'Deck linked to this document', rd2_gone: 'This document is not on this device.', rd2_part_btn: 'Deck for this part', rd2_deck: 'Deck' },
+  });
+  const pageNow = () => (cur && cur.kind === 'pdf' ? cur.page || 1 : 0);
+  const docDecks = () => (ML.studyDocDecks ? ML.studyDocDecks(cur.id) : []);
+  const deckNow = () => { const ds = docDecks(); if (pinDeck && ds.some(x => x.id === pinDeck)) return pinDeck; return ML.studyDeckForPage ? ML.studyDeckForPage(cur.id, pageNow()) : ''; };
+  function newDeckHtml(ds) {
+    const p = pageNow(), n = pdfDoc ? pdfDoc.numPages : cur.pages || 0, part = !!p && ds.length > 0;
+    const others = (ML.studyDecks ? ML.studyDecks() : []).filter(x => !ds.some(y => y.id === x.id));
+    return `<form class="rd-dnew" id="rd-dnew" autocomplete="off"><h4>${esc(t('rd2_new_h'))}</h4>
+        <input type="text" name="dname" maxlength="60" value="${esc(cur.name.replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 60))}" aria-label="${esc(t('rd2_name'))}" required>
+        ${p ? `<div class="rd-dscope"><label><input type="radio" name="scope" value="all" ${part ? '' : 'checked'}> ${esc(t('rd2_all'))}</label>
+          <label><input type="radio" name="scope" value="part" ${part ? 'checked' : ''}> ${esc(t('rd2_part'))}</label>
+          <span>${esc(t('rd2_from'))} <input type="number" name="from" min="1"${n ? ` max="${n}"` : ''} value="${p}" inputmode="numeric" aria-label="${esc(t('rd2_part') + ' ' + t('rd2_from'))}"> ${esc(t('rd2_to'))} <input type="number" name="to" min="1"${n ? ` max="${n}"` : ''} value="${Math.min(n || p, p + 9)}" inputmode="numeric" aria-label="${esc(t('rd2_part') + ' ' + t('rd2_to'))}"></span></div>` : ''}
+        <div class="rd-dacts">${ds.length ? `<button type="button" class="small ghost" data-rd-dcancel>${esc(t('cancel'))}</button>` : ''}<button type="submit" class="small primary">${esc(t('rd2_create'))}</button></div></form>
+      ${others.length ? `<label class="rd-dlink"><span>${esc(t('rd2_link'))}</span><select id="rd-dlink"><option value="">${esc(t('rd2_pick'))}</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>` : ''}`;
+  }
+  function cardsSideHtml() {
+    if (!ML.studyPanel) return '';
+    const ds = docDecks(), id = deckNow(), p = pageNow(); shownDeck = id;
+    const mine = ds.find(x => x.id === id), range = mine && ML.studyRangeTxt(mine.from ? { from: mine.from, to: mine.to } : {});
+    const head = ds.length ? `<div class="rd-part"><i aria-hidden="true"></i><span>${esc([p ? t('rd2_page', { n: p }) : '', range].filter(Boolean).join(' · '))}</span>
+        <select id="rd-dsel" aria-label="${esc(t('rd2_deck'))}"><option value="" ${pinDeck ? '' : 'selected'}>${esc(t('rd2_follow'))}</option>${ds.map(x => `<option value="${esc(x.id)}" ${pinDeck === x.id ? 'selected' : ''}>${esc(x.name + (x.from ? ' · ' + ML.studyRangeTxt({ from: x.from, to: x.to }) : ''))}</option>`).join('')}<option value="__new">${esc(t('rd2_newopt'))}</option></select></div>` : '';
+    if (!ds.length || newDeckOpen) return head + newDeckHtml(ds);
+    if (!id) return `${head}<p class="hint">${esc(t('rd2_nodeck', { n: p }))}</p><button type="button" class="small" data-rd-dnew>${esc(t('rd2_part_btn'))}</button>`;
+    return head + `<div class="rdc" id="rd-sp">${ML.studyPanel.html(id)}</div>`;
+  }
+  // The page moved: the gutter's marker, and the column's deck when it follows the page
+  function pageMoved() {
+    paintGut();
+    if (!cur || pinDeck || newDeckOpen || !(wide() ? side === 'cards' : pane === 'cards')) return;
+    if (ML.studyPanel && ML.studyPanel.busy()) return;
+    if (deckNow() !== shownDeck) refreshSide();
+    else { const s = rd.querySelector('.rd-part span'); if (s) { const p = pageNow(), m = docDecks().find(x => x.id === shownDeck); s.textContent = [p ? t('rd2_page', { n: p }) : '', m ? ML.studyRangeTxt(m.from ? { from: m.from, to: m.to } : {}) : ''].filter(Boolean).join(' · '); } }
+  }
+  // The decks' page ranges on the document's right edge, and the page being read
+  function paintGut() {
+    const box = $('rd-doc'); if (!box || !cur) return;
+    let g = box.querySelector(':scope > .rd-gut');
+    const n = pdfDoc && pdfMode === 'js' ? pdfDoc.numPages : 0, ds = n > 1 ? docDecks().filter(x => x.from) : [];
+    if (!ds.length) { if (g) g.remove(); return; }
+    if (!g) { g = document.createElement('div'); g.className = 'rd-gut'; g.setAttribute('aria-hidden', 'true'); box.appendChild(g); }
+    const on = shownDeck;
+    g.innerHTML = ds.map(x => { const a = (x.from - 1) / n, z = Math.min(n, x.to || n) / n; return `<i class="${x.id === on ? 'on' : ''}" style="top:${(a * 100).toFixed(2)}%;height:${Math.max(.8, (z - a) * 100).toFixed(2)}%"></i>`; }).join('')
+      + `<u style="top:${(((cur.page || 1) - .5) / n * 100).toFixed(2)}%"></u>`;
+  }
+  const refreshSide = () => { if (!cur) return; const el = $('rd-sidebody'); if (el) el.innerHTML = sideHtml(wide() ? side : pane); if (wide() ? side === 'cards' : pane === 'cards') paintGut(); };
   function showPane(k) {
     pane = k;
-    if (wide()) { if (k !== 'doc') { side = k; rd.querySelectorAll('[data-rd-side]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rdSide === k)); refreshSide(); } return; }
+    if (wide()) { if (k !== 'doc') { setSide(k); } return; }
     rd.querySelectorAll('[data-rd-pane]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rdPane === k));
     const docEl = $('rd-doc'), aside = rd.querySelector('.rd-side');
     docEl.hidden = k !== 'doc'; aside.hidden = k === 'doc';
@@ -796,6 +865,15 @@
     const b = $('rd-flash'); if (txt) lastSel = txt;
     if (b) b.hidden = !txt;
   });
+  // From 900 px: Cards / Notes beside the document, or nothing (the document takes the whole width)
+  function setSide(k) {
+    side = k; L().side = k; save();
+    rd.querySelectorAll('[data-rd-sidet]').forEach(b => b.setAttribute('aria-pressed', b.dataset.rdSidet === k));
+    const was = rd.classList.contains('rd-noside');
+    rd.classList.toggle('rd-noside', !k);
+    if (k) refreshSide();
+    if (was !== !k) relayout();
+  }
   function makeCard() {
     const txt = lastSel; lastSel = ''; const b = $('rd-flash'); if (b) b.hidden = true;
     const src = cur.kind === 'pdf' && pdfMode === 'js' ? ` (${t('lb_hit', { n: cur.page })})` : '';
@@ -897,9 +975,12 @@
     return m;
   }
   const clearSel = () => { sel = null; showBar(); try { getSelection().removeAllRanges(); } catch (e) {} const ta = $('rd-sheet'); if (ta && document.activeElement === ta) ta.selectionEnd = ta.selectionStart; };
-  const refreshMarksTab = () => { if ((wide() ? side : pane) === 'marks') refreshSide(); const n = rd.querySelector('.rd-mcount'); if (n) n.textContent = marksOf(cur).length || ''; };
+  const refreshMarksTab = () => { if ((wide() ? side : pane) === 'notes' && !(document.activeElement && document.activeElement.id === 'rd-notes')) refreshSide(); };
   // The card sheet
-  const deckName = () => { const info = cur.deck ? ML.studyDeckInfo(cur.deck) : null; return info && info.exists ? (ML.studyDecks().find(x => x.id === cur.deck) || {}).name || cur.name : cur.name.slice(0, 60); };
+  // 3.129: a card from a passage goes to the deck of its page (else the deck chosen in the column, else the whole document's;
+  // a document without a deck gets one, tied to it)
+  const deckFor = page => (page && ML.studyDeckForPage(cur.id, page)) || (pinDeck && docDecks().some(x => x.id === pinDeck) ? pinDeck : '') || ML.studyDeckForPage(cur.id, 0);
+  const deckName = page => { const id = deckFor(page || (sheetSt && sheetSt.page)), x = id && ML.studyDecks().find(d => d.id === id); return x ? x.name : cur.name.slice(0, 60); };
   const words = s => s.split(/\s+/).filter(Boolean);
   const hideWord = w => w.replace(/^((?:[ldjmnstc]|qu)['’])?[\p{L}\p{N}][\p{L}\p{N}'’-]*/iu, (x, p) => (p || '') + '_____'); // « l'ATP » hides ATP, keeps l'
   const clozeFront = () => words(sheetSt.text).map((w, i) => (sheetSt.hide.has(i) ? hideWord(w) : w)).join(' ');
@@ -936,8 +1017,8 @@
     let front, back;
     if (st.mode === 'q') { const f = rd.querySelector('#rd-cform'); front = (f ? f.front.value : st.front).trim(); back = (f ? f.back.value : st.back).trim(); if (!front) { const x = f && f.front; if (x) x.focus(); return; } }
     else { if (!st.hide.size) return; front = clozeFront(); back = st.text; }
-    const exists = cur.deck && ML.studyDeckInfo(cur.deck).exists;
-    const deck = ML.studyAddCard(exists ? cur.deck : cur.name.slice(0, 60), front, back + src);
+    const target = deckFor(st.page) || ML.studyNewDocDeck(cur.name.replace(/\.[a-z0-9]{2,4}$/i, ''), { doc: cur.id, name: cur.name });
+    const deck = ML.studyAddCard(target, front, back + src);
     cur.deck = deck.id;
     const m = st.markId && marksOf(cur).find(x => x.id === st.markId); if (m) m.card = Date.now();
     saveDocSoon(cur); sheetSt = null; renderSheet();
@@ -1161,10 +1242,15 @@
   /* ---------- Reader events ---------- */
   rd.addEventListener('click', e => {
     if (!cur) return;
+    // 3.129: a tap on the card in the Cards column shows its answer
+    const fl = e.target.closest('[data-sp-flip]'); if (fl && !String(getSelection() || '') && ML.studyPanel.flip()) { refreshSide(); return; }
     const b = e.target.closest('button'); if (!b) return;
+    if (b.closest('#rd-sp')) { if (ML.studyPanel.click(b)) refreshSide(); return; }
     if (b.hasAttribute('data-rd-close')) { closeReader(); return; }
     if (b.dataset.rdPane) { showPane(b.dataset.rdPane); return; }
-    if (b.dataset.rdSide) { side = b.dataset.rdSide; rd.querySelectorAll('[data-rd-side]').forEach(x => x.setAttribute('aria-pressed', x.dataset.rdSide === side)); refreshSide(); return; }
+    if (b.dataset.rdSidet) { setSide(side === b.dataset.rdSidet ? '' : b.dataset.rdSidet); return; }
+    if (b.hasAttribute('data-rd-dnew')) { newDeckOpen = true; refreshSide(); const i = rd.querySelector('#rd-dnew [name=dname]'); if (i) i.focus(); return; }
+    if (b.hasAttribute('data-rd-dcancel')) { newDeckOpen = false; refreshSide(); return; }
     if (b.dataset.rdGo) { goPage((cur.page || 1) + +b.dataset.rdGo); return; }
     if (b.dataset.rdZoom != null) { zoom(+b.dataset.rdZoom); return; }
     if (b.hasAttribute('data-rd-flash')) { makeCard(); return; }
@@ -1199,8 +1285,32 @@
     else if (id === 'rd-name') { cur.name = e.target.value.trim() || cur.name; saveDocSoon(cur); }
     else if (e.target.closest('#rd-cardform')) { cardDraft = { front: e.target.form.front.value, back: e.target.form.back.value }; }
   });
-  rd.addEventListener('change', e => { if (e.target.id === 'rd-page') { goPage(parseInt(e.target.value, 10) || cur.page); } });
-  rd.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'rd-cardform') addCard(e.target); });
+  rd.addEventListener('change', e => {
+    if (!cur) return;
+    if (e.target.id === 'rd-page') { goPage(parseInt(e.target.value, 10) || cur.page); return; }
+    if (e.target.id === 'rd-dsel') {
+      const v = e.target.value;
+      if (v === '__new') { newDeckOpen = true; refreshSide(); const i = rd.querySelector('#rd-dnew [name=dname]'); if (i) i.focus(); return; }
+      pinDeck = v; newDeckOpen = false; ML.studyPanel.stop(); refreshSide(); return;
+    }
+    if (e.target.id === 'rd-dlink' && e.target.value) {
+      const f = $('rd-dnew'), part = f && f.scope && f.scope.value === 'part', a = part ? parseInt(f.from.value, 10) : 0, z = part ? parseInt(f.to.value, 10) : 0;
+      ML.studyLinkDeck(e.target.value, Object.assign({ doc: cur.id, name: cur.name }, a > 0 ? { from: a } : null, a > 0 && z > 0 ? { to: Math.max(a, z) } : null));
+      pinDeck = e.target.value; newDeckOpen = false; toast(t('rd2_linked'), { key: 'rdlink' }); refreshSide();
+    }
+  });
+  rd.addEventListener('submit', e => {
+    e.preventDefault(); if (!cur) return;
+    const f = e.target;
+    if (f.id === 'rd-cardform') { addCard(f); return; }
+    if (ML.studyPanel && ML.studyPanel.submit(f)) { refreshSide(); const n = rd.querySelector('#sp-add [name=front]'); if (n) n.focus(); return; }
+    if (f.id === 'rd-dnew') {
+      const name = f.dname.value.trim(); if (!name) return;
+      const part = f.scope && f.scope.value === 'part', a = part ? parseInt(f.from.value, 10) : 0, z = part ? parseInt(f.to.value, 10) : 0;
+      const id = ML.studyNewDocDeck(name, Object.assign({ doc: cur.id, name: cur.name }, a > 0 ? { from: a } : null, a > 0 && z > 0 ? { to: Math.max(a, z) } : null));
+      pinDeck = part ? '' : id; newDeckOpen = false; refreshSide();
+    }
+  });
   rd.addEventListener('keydown', e => { if (e.target.id === 'rd-page' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
   // The divider between the document and the side column
   let sp = null;
@@ -1214,6 +1324,9 @@
     if (e.target.closest && e.target.closest('#rd-vmenu')) { if (e.key !== 'Tab') e.stopPropagation(); return; } // arrows move the sliders, not the pages
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (ML.isTyping(e)) e.target.blur(); else closeReader(); return; }
     if (ML.isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    // 3.129: a review in the Cards column takes Space / Enter (show, then Good) and 1-4, unless a button has the focus
+    const onBtn = e.target.closest && e.target.closest('button, select, a');
+    if ((wide() ? side : pane) === 'cards' && ML.studyPanel && ML.studyPanel.busy() && !((e.key === ' ' || e.key === 'Enter') && onBtn) && ML.studyPanel.key(e)) { e.preventDefault(); e.stopPropagation(); refreshSide(); return; }
     if (pdfMode === 'js' && (e.key === 'PageDown' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); goPage((cur.page || 1) + 1); return; }
     if (pdfMode === 'js' && (e.key === 'PageUp' || e.key === 'ArrowLeft')) { e.preventDefault(); e.stopPropagation(); goPage((cur.page || 1) - 1); return; }
     if (e.key !== 'Tab') e.stopPropagation(); // nothing reaches the app's shortcuts behind
