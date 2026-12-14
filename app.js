@@ -956,7 +956,8 @@
     const title = activeTitle();
     const state = running() ? (S.mode === 'focus' ? t('locked_in') : t('on_break')) : (rem < S.total ? t('paused') : S.mode === 'focus' ? t('ready') : t('break_ready'));
     $('state').textContent = state; $('c-state').textContent = state;
-    const sub = S.mode === 'break' ? t(S.breakTip || 'tip_water') : title ? t('working_on', { title: '' }) : t('pick_task');
+    // 3.135: a focus started without a task said « Choisis une tâche ou lance-toi » while it ran
+    const sub = S.mode === 'break' ? t(S.breakTip || 'tip_water') : title ? t('working_on', { title: '' }) : (running() || rem < S.total) ? t('free_focus') : t('pick_task');
     $('focus-on').innerHTML = S.mode === 'break' || !title ? esc(sub) : esc(sub) + '<b>' + esc(title) + '</b>';
     $('c-task').textContent = S.mode === 'break' ? t(S.breakTip || 'tip_water') : (title || t('free_focus'));
     const btn = running() ? t('pause') : (rem < S.total ? t('resume') : (S.mode === 'focus' ? t('lock_in_big') : t('start_break')));

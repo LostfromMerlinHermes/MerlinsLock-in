@@ -15,8 +15,11 @@
       auth_resend: 'Renvoyer l’e-mail de confirmation', auth_resent: 'E-mail renvoyé. Il peut mettre une minute à arriver, et finir dans les spams.',
       auth_confirmed: 'Adresse confirmée. Bienvenue dans MerlinsLockIN.', auth_link_bad: 'Ce lien a expiré ou a déjà servi. Connecte-toi, ou renvoie l’e-mail de confirmation.',
       auth_reset_h: 'Choisis un nouveau mot de passe', auth_reset_ok: 'Mot de passe changé. Tu es connecté.', auth_wait: 'Un instant…',
-      err_creds: 'E-mail ou mot de passe incorrect.', auth_no_account: 'Pas encore de compte ? Crée-le avec cet e-mail',err_exists: 'Un compte existe déjà avec cet e-mail. Connecte-toi.', err_pw: 'Le mot de passe doit faire au moins 6 caractères.',
-      err_net: 'Connexion impossible. Vérifie ta connexion internet.', err_rate: 'Trop de tentatives. Réessaie dans quelques minutes.', err_confirm: 'Confirme d’abord ton adresse avec l’e-mail reçu.',
+      err_creds: 'Mot de passe incorrect, ou aucun compte avec cet e-mail.', auth_no_account: 'Pas encore de compte ? Crée-le avec cet e-mail',err_exists: 'Un compte existe déjà avec cet e-mail. Connecte-toi.', err_pw: 'Le mot de passe doit faire au moins 6 caractères.',
+      err_net: 'Connexion impossible. Vérifie ta connexion internet.', err_rate: 'Trop de tentatives. Réessaie dans quelques minutes.', err_confirm: 'Regarde ta boîte mail : confirme d’abord ton adresse avec le lien reçu.',
+      err_same: 'C’est déjà ton mot de passe.', err_no_user: 'Aucun compte avec cet e-mail.', auth_same_ok: 'C’est déjà ton mot de passe. Tu es connecté.',
+      auth_expired: 'Ta connexion a expiré. Reconnecte-toi : tes données t’attendent.', auth_back: 'Retour à la connexion', auth_to_login: 'Se connecter avec cet e-mail',
+      import_h2: 'Ajouter la progression faite sans compte ?', import_p2: 'Cet appareil garde {n} éléments faits sans compte. Tu peux les ajouter à ton compte. Rien n’est effacé.', import_later: 'Pas maintenant',
       err_email: 'Entre une adresse e-mail valide.', err_generic: 'Erreur : {msg}',
       set_account: 'Compte', acc_signed: 'Connecté : {email}', acc_guest: 'Tu utilises l’app sans compte : tes données restent sur cet appareil.',
       acc_sync_now: 'Synchroniser maintenant', acc_logout: 'Se déconnecter', acc_login: 'Se connecter / créer un compte', acc_last: 'Dernière synchro : {when}', acc_never: 'jamais',
@@ -40,8 +43,11 @@
       auth_resend: 'Send the confirmation email again', auth_resent: 'Email sent again. It can take a minute, and may land in spam.',
       auth_confirmed: 'Address confirmed. Welcome to MerlinsLockIN.', auth_link_bad: 'This link has expired or was already used. Sign in, or send the confirmation email again.',
       auth_reset_h: 'Choose a new password', auth_reset_ok: 'Password changed. You are signed in.', auth_wait: 'One moment…',
-      err_creds: 'Wrong email or password.', auth_no_account: 'No account yet? Create one with this email',err_exists: 'An account already exists with this email. Sign in instead.', err_pw: 'The password needs at least 6 characters.',
-      err_net: "Can't connect. Check your internet connection.", err_rate: 'Too many attempts. Try again in a few minutes.', err_confirm: 'Confirm your address first with the email you received.',
+      err_creds: 'Wrong password, or no account with this email.', auth_no_account: 'No account yet? Create one with this email',err_exists: 'An account already exists with this email. Sign in instead.', err_pw: 'The password needs at least 6 characters.',
+      err_net: "Can't connect. Check your internet connection.", err_rate: 'Too many attempts. Try again in a few minutes.', err_confirm: 'Check your inbox: confirm your address with the link we sent.',
+      err_same: "That's already your password.", err_no_user: 'No account with this email.', auth_same_ok: "That's already your password. You're signed in.",
+      auth_expired: 'Your sign-in expired. Sign in again: your data is waiting.', auth_back: 'Back to sign in', auth_to_login: 'Sign in with this email',
+      import_h2: 'Add the progress made without an account?', import_p2: 'This device keeps {n} items made without an account. You can add them to your account. Nothing is deleted.', import_later: 'Not now',
       err_email: 'Enter a valid email address.', err_generic: 'Error: {msg}',
       set_account: 'Account', acc_signed: 'Signed in: {email}', acc_guest: "You're using the app without an account: your data stays on this device.",
       acc_sync_now: 'Sync now', acc_logout: 'Sign out', acc_login: 'Sign in / create account', acc_last: 'Last sync: {when}', acc_never: 'never',
@@ -91,16 +97,22 @@
     } catch (e) { const err = new Error('network'); err.net = true; throw err; }
     let data = null;
     try { const txt = await r.text(); data = txt ? JSON.parse(txt) : null; } catch (e) {}
-    if (!r.ok) { const err = new Error((data && (data.msg || data.error_description || data.message || data.error)) || String(r.status)); err.status = r.status; throw err; }
+    if (!r.ok) { const err = new Error((data && (data.msg || data.error_description || data.message || data.error)) || String(r.status)); err.status = r.status; err.code = data && (data.error_code || data.code); throw err; }
     return data;
   }
+  // 3.135: Supabase's error_code first (the old text match showed « at least 6 characters » for « same password »)
+  const CODES = { invalid_credentials: 'err_creds', invalid_grant: 'err_creds', email_not_confirmed: 'err_confirm', user_already_exists: 'err_exists', email_exists: 'err_exists',
+    same_password: 'err_same', weak_password: 'err_pw', over_email_send_rate_limit: 'err_rate', over_request_rate_limit: 'err_rate', email_address_invalid: 'err_email',
+    validation_failed: 'err_email', otp_expired: 'auth_link_bad', user_not_found: 'err_no_user', signup_disabled: 'err_generic' };
   function errText(e) {
     const m = String(e.message || '').toLowerCase();
     if (e.net) return t('err_net');
-    if (e.status === 429 || m.includes('rate')) return t('err_rate');
+    if (e.code && CODES[e.code] && CODES[e.code] !== 'err_generic') return t(CODES[e.code]);
+    if (e.status === 429 || m.includes('rate limit')) return t('err_rate');
     if (m.includes('invalid login')) return t('err_creds');
     if (m.includes('already registered') || m.includes('already been registered')) return t('err_exists');
-    if (m.includes('at least 6') || m.includes('password should')) return t('err_pw');
+    if (m.includes('different from the old')) return t('err_same');
+    if (m.includes('at least 6') || m.includes('password should be at least')) return t('err_pw');
     if (m.includes('not confirmed')) return t('err_confirm');
     if (m.includes('email') && m.includes('invalid')) return t('err_email');
     return t('err_generic', { msg: e.message });
@@ -110,11 +122,19 @@
     if (!sess) throw new Error('signed out');
     if (force || sess.expires_at - 60 < Date.now() / 1000) {
       // one refresh at a time: the launch refresh may still be running when the first sync asks for a token
-      refreshing = refreshing || api('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: sess.refresh_token } }).then(d => {
+      // 3.135: another tab or panel may have refreshed already. Refresh tokens are single use, so take its newer
+      // session from storage instead of spending a used token (which signed this window out).
+      refreshing = refreshing || (async () => {
+        const st = readSession();
+        if (st && st.s && st.s.user && st.s.user.id === sess.user.id && st.s.refresh_token !== sess.refresh_token) {
+          sess = st.s; user = sess.user;
+          if (!force && sess.expires_at - 60 >= Date.now() / 1000) return;
+        }
+        const d = await api('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: sess.refresh_token } });
         const was = sess && sess.user && sess.user.premium;
         sess = norm(d); user = sess.user; writeSession(sess, remember);
         if (was !== user.premium) emit('premium', user.premium);
-      }).finally(() => { refreshing = null; });
+      })().finally(() => { refreshing = null; });
       await refreshing;
     }
     return sess.access_token;
@@ -205,7 +225,9 @@
   // ready: a pull succeeded this session. Until then NOTHING is pushed: a device that starts offline, slowly,
   // or with wiped storage must never send its (possibly empty) copy over the cloud one.
   // noRow: the last pull proved the account has no cloud row yet (only then may we create it).
-  let remoteAt = null, syncing = null, ready = false, noRow = false, staleWarned = false;
+  // hasRow (3.135): the last pull found a row. remoteAt alone can't say it: a row written before any local save had no
+  // _savedAt, and such an account never pushed again (its data stayed on one device, the cloud kept the empty start).
+  let remoteAt = null, hasRow = false, syncing = null, ready = false, noRow = false, staleWarned = false;
   // Rough size of a state, to spot a copy that lost most of its content
   const weight = d => !d ? 0 : ['tasks', 'sessions', 'parked', 'events', 'blocks'].reduce((a, k) => a + ((d[k] && d[k].length) || 0), 0)
     + ((d.notes && d.notes.pages && d.notes.pages.length) || 0) * 3 + ((d.sport && d.sport.workouts && d.sport.workouts.length) || 0) + Math.floor((+d.xp || 0) / 100);
@@ -219,19 +241,21 @@
     if (!user) return;
     clearTimeout(pushT); pushT = null;
     if (!ready && !fromSync) { if (!keepalive) await syncNow(false); return; } // never push blind: sync (pull + merge) first
+    if (S._savedAt == null) S._savedAt = Date.now(); // the cloud row always carries a version, or no later push can match it
     const data = JSON.parse(JSON.stringify(S));
     const body = { data, updated_at: new Date().toISOString() };
     const ka = keepalive && JSON.stringify(body).length < 60000;
-    if (remoteAt == null) {
+    if (!hasRow) {
       if (!noRow) return; // a row may exist that we haven't read: don't overwrite it
       await api('/rest/v1/lockin_data?on_conflict=user_id', { method: 'POST', body: Object.assign({ user_id: user.id }, body), token: await token(), prefer: 'resolution=merge-duplicates,return=minimal', keepalive: ka });
     } else {
-      const rows = await api('/rest/v1/lockin_data?user_id=eq.' + user.id + '&data->>_savedAt=eq.' + remoteAt + '&select=user_id', { method: 'PATCH', body, token: await token(), prefer: 'return=representation', keepalive: ka });
+      const match = remoteAt == null ? 'is.null' : 'eq.' + remoteAt; // a row from before 3.135 may have no version
+      const rows = await api('/rest/v1/lockin_data?user_id=eq.' + user.id + '&data->>_savedAt=' + match + '&select=user_id', { method: 'PATCH', body, token: await token(), prefer: 'return=representation', keepalive: ka });
       if (keepalive) return; // the page is closing: the next sync settles it
       if (!rows || !rows.length) { if (!fromSync) await syncNow(false); return; } // the cloud moved on: merge, then push
     }
     if (keepalive) return;
-    remoteAt = data._savedAt; setBase(data);
+    hasRow = true; remoteAt = data._savedAt; setBase(data);
     lastSync = Date.now(); renderStatus(); syncUi.done(null);
   }
   function syncNow(initial) {
@@ -265,13 +289,13 @@
       const remote = await pull();
       ready = true;
       if (!remote) {
-        remoteAt = null; noRow = true;
-        if (initial && freshLocal && hasGuestData()) { const choice = await askImport(); if (choice) applyData(guestData()); }
+        remoteAt = null; hasRow = false; noRow = true;
+        if (initial && freshLocal && guestNew(S)) { const choice = await askImport(false); guestAnswered(); if (choice) applyData(guestData()); }
         await push(false, true);
         noRow = false;
       } else {
-        noRow = false;
-        const rd = remote.data || {}, rAt = rd._savedAt || 0;
+        noRow = false; hasRow = true;
+        const rd = isObj(remote.data) ? remote.data : {}, rAt = rd._savedAt || 0;
         remoteAt = rd._savedAt == null ? null : rAt;
         ML.flushSave && ML.flushSave(); // a change made a split second ago must be part of the comparison
         const base = getBase();
@@ -307,6 +331,17 @@
             syncUi.remote();
           }
         }
+        // 3.135: progress made on this device without an account used to stay hidden when the account already had a
+        // cloud row (e.g. the row was made by the email link opened in another browser). Offer it, once per guest copy.
+        if (initial && guestNew(S)) {
+          const g = guestData(), choice = await askImport(true, guestMissing(g, S)); guestAnswered();
+          if (choice) {
+            ML.snapshot && ML.snapshot('before-merge');
+            const src = Object.assign({}, g, { tasks: (g.tasks || []).filter(x => !x.sample) });
+            const merged = merge3(undefined, JSON.parse(JSON.stringify(S)), src, true, ''); // union: nothing of either side is dropped
+            merged._savedAt = Date.now(); applyData(merged); await push(false, true);
+          }
+        }
         lastSync = Date.now();
       }
       freshLocal = false;
@@ -332,6 +367,16 @@
   }
   const guestData = () => { try { return JSON.parse(localStorage.getItem(ML.GUEST_KEY)); } catch (e) { return null; } };
   const hasGuestData = () => { const g = guestData(); return !!(g && ((g.sessions && g.sessions.length) || g.xp > 0 || (g.tasks && g.tasks.some(x => !x.sample)))); };
+  // Items of the guest copy that the account doesn't have yet
+  function guestMissing(g, st) {
+    if (!g) return 0; let n = 0;
+    ['tasks', 'parked', 'events', 'blocks', 'sessions'].forEach(k => { const have = new Set((st[k] || []).map(keyOf)); (g[k] || []).forEach(x => { if (!x.sample && keyOf(x) && !have.has(keyOf(x))) n++; }); });
+    const hp = new Set(((st.notes && st.notes.pages) || []).map(p => p.id)); ((g.notes && g.notes.pages) || []).forEach(p => { if (p.html && !hp.has(p.id)) n++; });
+    return n;
+  }
+  const askedKey = () => 'mli-guest-asked:' + user.id;
+  const guestNew = st => { if (!hasGuestData()) return false; const g = guestData(); try { if (localStorage.getItem(askedKey()) === String(g._savedAt)) return false; } catch (e) {} return guestMissing(g, st) > 0; };
+  const guestAnswered = () => { const g = guestData(); try { localStorage.setItem(askedKey(), String(g && g._savedAt)); } catch (e) {} };
 
   on('saved', () => {
     if (!user || applying) return;
@@ -422,6 +467,11 @@
             const d = mode === 'login'
               ? await api('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password: pw } })
               : await api('/auth/v1/signup?redirect_to=' + encodeURIComponent(backUrl()), { method: 'POST', body: { email, password: pw, data: { terms_version: ML.LEGAL_VERSION, terms_accepted_at: new Date().toISOString() } } });
+            // 3.135: signing up again with an address that has an account: Supabase answers like a new sign-up but with no
+            // identity and sends no email. Said plainly, on the sign-in side (with « Forgot password? » under it).
+            if (mode === 'signup' && d && !d.access_token && Array.isArray(d.identities) && !d.identities.length) {
+              mode = 'login'; draw(t('err_exists'), true); $('auth-form').email.value = email; setTimeout(() => $('auth-form').pw.focus(), 60); return;
+            }
             if (!d || !d.access_token) { // the address must be confirmed first: say where the link leads, offer to send it again
               mode = 'login'; draw(t(location.protocol === 'https:' && !ML.IS_EXT ? 'auth_confirm' : 'auth_confirm_ext', { email }), false, 'resend'); $('auth-form').email.value = email; return;
             }
@@ -429,11 +479,12 @@
             el.hidden = true; resolve('user');
           } catch (err) {
             const msg = errText(err);
+            if (mode === 'signup' && msg === t('err_exists')) mode = 'login';
             draw(msg, true, mode === 'login' && msg === t('err_creds') ? 'signup' : msg === t('err_confirm') ? 'resend' : null); $('auth-form').email.value = email;
           }
         };
       };
-      if (first) draw(first.msg, first.err, first.extra); else draw();
+      if (first) { draw(first.msg, first.err, first.extra); if (first.email) $('auth-form').email.value = first.email; } else draw();
     });
   }
   // Password reset link from the email lands here with a recovery session in the URL hash
@@ -442,23 +493,34 @@
       const el = overlay();
       const draw = (msg, isErr) => {
         el.innerHTML = `<div class="auth-box"><div class="auth-logo">${logoHtml()}</div><h2>${esc(t('auth_reset_h'))}</h2>
-          <form id="reset-form"><label><span class="label">${esc(t('auth_pw_new'))}</span><input type="password" name="pw" minlength="6" autocomplete="new-password" required></label>
-          <p class="auth-msg ${isErr ? 'err' : ''}">${msg ? esc(msg) : ''}</p><button type="submit" class="primary">${esc(t('save'))}</button></form></div>`;
-        $('reset-form').onsubmit = async e => {
+          <form id="reset-form">${d.user && d.user.email ? `<p class="hint">${esc(d.user.email)}</p>` : ''}<label><span class="label">${esc(t('auth_pw_new'))}</span><span class="pw-row"><input type="password" name="pw" minlength="6" autocomplete="new-password" required><button type="button" class="small ghost" id="reset-show">${esc(t('auth_show'))}</button></span></label>
+          <p class="auth-msg ${isErr ? 'err' : ''}" role="alert">${msg ? esc(msg) : ''}</p><button type="submit" class="primary">${esc(t('save'))}</button>
+          <button type="button" class="link" id="reset-back">${esc(t('auth_back'))}</button></form></div>`;
+        const f = $('reset-form'); setTimeout(() => f.pw.focus(), 30);
+        $('reset-show').onclick = () => { f.pw.type = f.pw.type === 'password' ? 'text' : 'password'; };
+        $('reset-back').onclick = () => { showAuth().then(resolve); };
+        const done = msgKey => { useSession(norm(d), true); el.hidden = true; toast(t(msgKey)); resolve('user'); };
+        f.onsubmit = async e => {
           e.preventDefault();
-          const pw = e.target.pw.value; if (pw.length < 6) { draw(t('err_pw'), true); return; }
-          try { await api('/auth/v1/user', { method: 'PUT', body: { password: pw }, token: d.access_token }); useSession(norm(d), true); el.hidden = true; toast(t('auth_reset_ok')); resolve('user'); }
-          catch (err) { draw(errText(err), true); }
+          const pw = f.pw.value; if (pw.length < 6) { draw(t('err_pw'), true); return; }
+          const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = t('auth_wait');
+          try { await api('/auth/v1/user', { method: 'PUT', body: { password: pw }, token: d.access_token }); done('auth_reset_ok'); }
+          catch (err) {
+            // 3.135: the password they typed is already theirs: the link signed them in, so let them in (it showed « at least 6 characters »)
+            if (err.code === 'same_password' || /different from the old/i.test(err.message)) { done('auth_same_ok'); return; }
+            draw(errText(err), true);
+          }
         };
       };
       draw();
     });
   }
-  function askImport() {
+  // existing: the account already has data (then « Not now », and the copy stays in Settings → Restore)
+  function askImport(existing, n) {
     return new Promise(resolve => {
       const el = overlay();
-      el.innerHTML = `<div class="auth-box"><h2>${esc(t('import_h'))}</h2><p class="hint">${esc(t('import_p'))}</p>
-        <button type="button" class="primary" id="imp-yes">${esc(t('import_yes'))}</button><button type="button" class="ghost" id="imp-no">${esc(t('import_no'))}</button></div>`;
+      el.innerHTML = `<div class="auth-box" role="dialog" aria-modal="true" aria-labelledby="imp-h"><h2 id="imp-h">${esc(t(existing ? 'import_h2' : 'import_h'))}</h2><p class="hint">${esc(existing ? t('import_p2', { n }) : t('import_p'))}</p>
+        <button type="button" class="primary" id="imp-yes">${esc(t('import_yes'))}</button><button type="button" class="ghost" id="imp-no">${esc(t(existing ? 'import_later' : 'import_no'))}</button></div>`;
       $('imp-yes').onclick = () => { el.hidden = true; resolve(true); };
       $('imp-no').onclick = () => { el.hidden = true; resolve(false); };
     });
@@ -478,7 +540,10 @@
         useSession(norm(d), true); // email confirmation link: signed in straight away, welcomed once the app is up
         on('started', () => toast(t('auth_confirmed'), { ms: 6000 }));
         return 'user';
-      } catch (e) {}
+      } catch (e) {
+        // 3.135: a link whose session can't be read used to fall through silently to the guest app
+        if (!e.net) return await showAuth({ msg: t('auth_link_bad'), err: true, extra: 'resend' });
+      }
     }
     // An email link that expired or was already used comes back with an error instead of a session
     if (hash.get('error_code') || hash.get('error_description')) {
@@ -493,7 +558,7 @@
       // finishes in the background.
       const refresh = token(true).then(() => 'ok', e => e);
       const r = await Promise.race([refresh, new Promise(res => setTimeout(() => res('slow'), 2000))]);
-      if (r !== 'ok' && r !== 'slow' && sessionDead(r)) { writeSession(null); sess = null; user = null; }
+      if (r !== 'ok' && r !== 'slow' && sessionDead(r)) { const email = sess.user && sess.user.email; writeSession(null); sess = null; user = null; return await showAuth({ msg: t('auth_expired'), err: false, email }); }
       if (r === 'slow') refresh.then(e => {
         if (e === 'ok' || !sessionDead(e)) return;
         writeSession(null); // the session turned out to be dead after the app opened: offer to sign in again
@@ -526,7 +591,7 @@
     if (!user) return false;
     const remote = await pull();
     remoteAt = remote && remote.data && remote.data._savedAt != null ? remote.data._savedAt : null;
-    noRow = !remote; ready = true;
+    noRow = !remote; hasRow = !!remote; ready = true;
     await push(false, true); noRow = false;
     return true;
   }
