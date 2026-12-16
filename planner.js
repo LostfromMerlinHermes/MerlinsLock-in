@@ -34,12 +34,12 @@
     visible: () => S.tab === 'day',
     days: () => [viewDate()],
     focus: viewDate,
+    // 3.136: always the date (the year when it is not this one), « today » / « tomorrow » beside it (ML.planTag)
     title: wide => {
-      const k = viewDate(), d = parseDay(k), td = today();
-      const date = d.toLocaleDateString(ML.locale(), wide ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' });
-      const rel = k === td ? t('today') : k === addDays(td, 1) ? t('tomorrow') : null;
-      return rel || date; // the week strip already shows the date, and the Day / Week / Month switch needs the room (3.82)
+      const d = parseDay(viewDate()), yr = d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
+      return d.toLocaleDateString(ML.locale(), wide ? { weekday: 'long', day: 'numeric', month: 'long', ...yr } : { weekday: 'short', day: 'numeric', month: 'short', ...yr });
     },
+    tag: () => (ML.planTag ? ML.planTag('day', viewDate()) : ''),
     showToday: () => viewDate() !== today(),
     nav: dir => { const k = addDays(viewDate(), dir); S.planner.date = k === today() ? null : k; },
     goToday: () => { S.planner.date = null; },
@@ -47,7 +47,6 @@
     autoPlan: () => autoPlan(),
     autoLabel: () => t('auto_plan'),
     defaultKind: 'blk',
-    extraHead: () => (ML.calViewsSeg ? ML.calViewsSeg() : ''), // Day / Week / Month: this is the Calendar's Day view (3.82)
     after: reviewHtml,
   });
   function reviewHtml() {

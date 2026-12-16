@@ -86,6 +86,7 @@
     rep: '<path d="M4 12a7 7 0 0 1 12-5l2 2M20 12a7 7 0 0 1-12 5l-2-2M18 4v5h-5M6 20v-5h5"/>', bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>',
     side: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14.5 5v14"/>',
     more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
     up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>', l: '<path d="M15 6l-6 6 6 6"/>', r: '<path d="M9 6l6 6-6 6"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   };
   const ico = (k, cls = '') => `<svg class="dg-i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
@@ -859,17 +860,17 @@
       ${open ? `<div class="dg-dbody">${chips}</div><div class="dg-drawer-foot">${auto}<span class="hint">${esc(t('dg_tray_hint'))}</span></div>` : ''}
     </div>`;
   }
-  // 3.121: one header for Day and Week: the view menu, the date, the project chip, the menu ⋯ and Add.
-  // Full width, the panel switch, the View icon and the week strip are gone.
+  // 3.121: one header for Day and Week: the views, the date, the project chip, the menu ⋯ and Add.
+  // 3.136 (proposals/plan-heures A): Day | Week | Month, ‹ Today ›, then the date to tap (calendar.js ML.planHead).
+  // One row when there is room, else two: the views and the arrows, then the date and the actions (.pv-br breaks).
   function headHtml(host, wide) {
-    const pj = projNow(), hasProj = ML.planProjects && ML.planProjects().length;
-    const pchip = hasProj ? `<button type="button" class="chip dg-pchip ${pj ? 'on' : ''}" data-dg="proj" aria-haspopup="true" aria-expanded="false" style="--pc:${pj && ML.projColor ? ML.projColor(pj) : 'var(--mist)'}">${pj ? '<i></i>' : ''}<span>${esc(pj || t('pl_allproj'))}</span>${ico('down')}</button>` : '';
-    return `<div class="dg-top">
+    const pj = projNow(), hasProj = ML.planProjects && ML.planProjects().length, H = ML.planHead;
+    const pchip = hasProj ? `<button type="button" class="chip dg-pchip ${pj ? 'on' : ''}" data-dg="proj" aria-haspopup="true" aria-expanded="false" aria-label="${esc(pj || t('pl_allproj'))}" title="${esc(pj || t('pl_allproj'))}" style="--pc:${pj && ML.projColor ? ML.projColor(pj) : 'var(--mist)'}">${pj ? '<i></i>' : ico('filter', 'dg-pf')}<span>${esc(pj || t('pl_allproj'))}</span>${ico('down')}</button>` : '';
+    const nav = H ? `${H.views()}${H.step('dg', !host.showToday())}<span class="pv-br" aria-hidden="true"></span>${H.date(host.title(wide || host.headW >= 460), host.tag ? host.tag() : '')}`
+      : `<button type="button" class="ghost icon-only dg-ib" data-dg="prev" aria-label="‹">${ico('l')}</button><h3 class="dg-title">${esc(host.title(wide))}</h3><button type="button" class="ghost icon-only dg-ib" data-dg="next" aria-label="›">${ico('r')}</button>`;
+    return `<div class="dg-top pv-top">
       ${host.extraHead ? host.extraHead() : ''}
-      <button type="button" class="ghost icon-only dg-ib" data-dg="prev" aria-label="‹">${ico('l')}</button>
-      <h3 class="dg-title">${esc(host.title(wide))}</h3>
-      <button type="button" class="ghost icon-only dg-ib" data-dg="next" aria-label="›">${ico('r')}</button>
-      ${host.showToday() ? `<button type="button" class="ghost small" data-dg="today">${esc(t('today_btn'))}</button>` : ''}
+      ${nav}
       <span class="grow"></span>
       ${wide ? scoreHtml(host.days()) : ''}
       ${pchip}
@@ -925,10 +926,10 @@
       <input type="text" name="title" class="dg-ed-title" value="${esc(d.title)}" maxlength="100" required ${blk ? 'list="dg-tasklist"' : ''} placeholder="${esc(t(blk ? 'dg_title_ph' : 'ev_title_ph'))}" ${d.feed ? 'readonly' : ''}>${tasks}
       ${blk ? '' : `<label class="opt dg-allday"><input type="checkbox" name="allday" ${d.allday ? 'checked' : ''}> ${esc(t('ev_allday'))}</label>`}
       <div class="dg-ed-time" ${d.allday ? 'hidden' : ''}>
-        <label class="dg-tb"><span class="sr">${esc(t('dg_start'))}</span><button type="button" data-step="s:-15" aria-label="−15 min">−</button><input type="time" name="start" step="300" value="${hm(d.s)}"><button type="button" data-step="s:15" aria-label="+15 min">+</button></label>
+        <label class="dg-tb"><span class="sr">${esc(t('dg_start'))}</span><button type="button" data-step="s:-15" aria-label="−15 min">−</button><input type="text" class="tf-in" data-tfk="s" data-ok="${d.s}" name="start" value="${hm(d.s)}" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" aria-label="${esc(t('dg_start'))}"><button type="button" data-step="s:15" aria-label="+15 min">+</button></label>
         <span class="dg-arrow">→</span>
-        <label class="dg-tb"><span class="sr">${esc(t('dg_end'))}</span><button type="button" data-step="e:-15" aria-label="−15 min">−</button><input type="time" name="end" step="300" value="${hm(d.e)}"><button type="button" data-step="e:15" aria-label="+15 min">+</button></label>
-      </div>
+        <label class="dg-tb"><span class="sr">${esc(t('dg_end'))}</span><button type="button" data-step="e:-15" aria-label="−15 min">−</button><input type="text" class="tf-in" data-tfk="e" data-ok="${d.e}" name="end" value="${hm(d.e)}" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="8" aria-label="${esc(t('dg_end'))}"><button type="button" data-step="e:15" aria-label="+15 min">+</button></label>
+      </div><p class="tf-msg" aria-live="polite"></p>
       <div class="dg-durs" ${d.allday ? 'hidden' : ''}>${durs.map(m => `<button type="button" data-dur="${m}" aria-pressed="${d.e - d.s === m}">${fmtMins(m)}</button>`).join('')}</div>
       ${compact ? sw : ''}
       ${rep7}
@@ -1041,6 +1042,7 @@
     // panel only for the form, in side panel mode
     const sideW = 300, day = host.view === 'day';
     host.wideNow = !isPhone() && w >= (day ? 640 : 300 + 14 + 600);
+    host.headW = w; // 3.136: the header writes the date in full from 460 px
     host.sideNow = !day && host.wideNow && edSide() && !!ed;
     const daySide = day && host.wideNow && edSide() && !!ed;
     const mainW = host.sideNow ? w - sideW - 14 : w;
@@ -1205,13 +1207,14 @@
   function syncTimeUi(f, s, e) {
     if (s == null) return;
     const st = f.elements.start, en = f.elements.end;
-    if (st && document.activeElement !== st) st.value = hm(s);
-    if (en && document.activeElement !== en) en.value = hm(e);
+    // 3.136: typed fields (place.js tf-in) keep their last good value in data-ok; a focused one is only rewritten when it says another time
+    const put = (el, m) => { if (!el) return; el.dataset.ok = m; if (document.activeElement !== el || toMins(el.value) !== m) el.value = hm(m); };
+    put(st, s); put(en, e);
     f.querySelectorAll('[data-dur]').forEach(b => b.setAttribute('aria-pressed', String(e - s === +b.dataset.dur)));
   }
   document.addEventListener('input', e => {
     const f = e.target.closest && e.target.closest('#dg-ed'); if (!f || !ed) return;
-    if (e.target.type === 'time' || e.target.type === 'date') return; // committed on change
+    if (e.target.type === 'time' || e.target.type === 'date' || e.target.classList.contains('tf-in')) return; // committed on change
     applyForm(f, e.target.name);
   });
   document.addEventListener('change', e => {
@@ -1420,7 +1423,26 @@
     const fc = tg.closest('[data-flcard]');
     if (fc) {
       const id = fc.dataset.flcard, bt = (a, l) => `<button type="button" class="pp-it" data-fcm="${a}:${id}">${esc(t(l))}</button>`;
-      openMenu(`<div class="pp-list">${bt('place', 'fl_place_at')}${bt('tmr', 'dg_tomorrow')}${bt('ignore', 'fl_ignore')}</div>`, 0, 0, fc); return;
+      // 3.136: « Place at » is the time field itself (filled with the first free slot), « Other day… » opens the sheet
+      const h = activeHost(), k = h ? h.focus() : today(), x = S.tasks.find(q => q.id === id), di = x && dueInfo(x);
+      const mins = di && di.left >= SNAP ? di.left : (x && x.mins) || 30, s0 = ML.freeSlots ? ML.freeSlots(k, mins, 1)[0] : null;
+      const s = s0 != null ? s0 : Math.max(S.planner.startH * 60, k === today() ? Math.ceil((nowMins() + 5) / 5) * 5 : 0);
+      const tf = ML.tfHtml ? `<div class="pp-tfw"><b class="pp-h">${esc(t('pc_at'))}</b>${ML.tfHtml({ s, e: Math.min(DAY, s + mins), go: t('pc_place'), w: 'card:' + id + ':' + k })}</div>${bt('place', 'pc_other_day')}` : bt('place', 'fl_place_at');
+      openMenu(`<div class="pp-list">${tf}${bt('tmr', 'dg_tomorrow')}${bt('ignore', 'fl_ignore')}</div>`, 0, 0, fc);
+      if (menu && ML.tfFocus) ML.tfFocus(menu);
+      return;
+    }
+    // The Place button of a time field in a menu: a No time card (card:task:day) or a block just dropped (drop:block:day)
+    const tgo = tg.closest('[data-tfgo]');
+    if (tgo && inMenu) {
+      const r = tgo.closest('[data-tf]'), [w, id, k] = (r.dataset.tfw || '').split(':'), v = ML.tfRead(r);
+      if (v.s == null || v.e == null) return;
+      const b = w === 'drop' ? getB(id) : null, until = ML.tfClash(k, v.s, v.e, b ? b.id : undefined);
+      if (until != null) { ML.tfMsg(r, t('pc_busy', { h: hm(until) })); placeMenu(); return; }
+      closeMenu();
+      if (w === 'card') { const x = S.tasks.find(q => q.id === id); if (x) ML.placeTaskAt(x, k, v.s, v.e - v.s); }
+      else if (b && (b.start !== v.s || b.mins !== v.e - v.s)) moveItem('blk', b.id, b.date, { date: b.date, start: v.s, mins: v.e - v.s });
+      return;
     }
     const fm = tg.closest('[data-fcm]');
     if (fm && inMenu) {
@@ -1671,8 +1693,18 @@
     else if (it) { const i = itemsOn(k).find(x => x.id === it.dataset.id); if (i) at = nextFree(k, i.e, mins, DAY); }
     if (at == null) { if (!placeTask(k, id)) toast(t('no_slot')); return; }
     if (task && task.repeat && ML.placeTaskAt) { ML.placeTaskAt(task, k, at); return; }
-    placeTask(k, id, at);
+    dropTime(placeTask(k, id, at));
   });
+  // 3.136: after a drop, the same time field opens under the block to set it exactly; a press outside keeps the drop time
+  function dropTime(b) {
+    if (!b || !ML.tfHtml) return;
+    setTimeout(() => {
+      const el = document.querySelector(`.dg-it[data-id="${b.id}"]`); if (!el || !getB(b.id)) return;
+      el.scrollIntoView({ block: 'nearest' });
+      openMenu(`<div class="pp-list dg-droptf">${ML.tfHtml({ s: b.start, e: b.start + b.mins, go: t('pc_place'), w: `drop:${b.id}:${b.date}` })}<p class="hint">${esc(t('pc_keep', { h: hm(b.start) }))}</p></div>`, 0, 0, el);
+      if (menu) ML.tfFocus(menu);
+    }, 60);
+  }
   function lEnd(drop) {
     const d = ldrag; ldrag = null; untip(); if (!d) return;
     clearTimeout(d.timer);
@@ -1696,13 +1728,14 @@
     const raw = e.dataTransfer.getData('text/plain') || ''; if (!raw.startsWith('mli-task:')) return;
     e.preventDefault();
     const sc = c.closest('.dg-scroll');
-    placeTask(c.dataset.k, raw.slice(9), clamp(snapM(yMins(sc, e.clientY)), 0, DAY - SNAP));
+    dropTime(placeTask(c.dataset.k, raw.slice(9), clamp(snapM(yMins(sc, e.clientY)), 0, DAY - SNAP)));
   });
 
   /* ---------- Keys (Journée and Agenda week) ---------- */
   document.addEventListener('keydown', e => {
     const host = activeHost(); if (!host) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('.pv-pick')) return; // the month to jump has its own keys (calendar.js)
     if (e.key === 'Escape') {
       if (menu) { closeMenu(); e.stopPropagation(); e.preventDefault(); return; }
       if (ed) { if (ML.isTyping(e) && e.target.blur) e.target.blur(); closeEditor(); e.stopPropagation(); e.preventDefault(); return; }

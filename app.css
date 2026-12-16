@@ -6436,10 +6436,6 @@ span.td-dt { line-height: 40px; }
 /* 3.114 · D1: the tasks' Display menu as rows; the actions have their own menu */
 .pp-display .pp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; border-top: 1px solid var(--line); color: var(--text); font-size: var(--t-2); }
 .pp-display .pp-row select { width: auto; max-width: 60%; }
-.cal-vbtn { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.cal-vbtn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.cal-vmenu { min-width: 150px; }
-.cal-vmenu .pp-it[aria-checked="true"] { color: var(--accent-text, var(--accent)); font-weight: 600; }
 
 /* ---------- 3.118: the drawn name beside the logo (proposals/nom-logo, A1 + B) ----------
    The world's own face and accent (the user's choice, an exception to the 3.68 "logo in one colour" rule):
@@ -7110,3 +7106,80 @@ html.mnav-on #study .fc2-today > .fc2-lab { line-height: 30px; }
 .tg-with span { flex: 1 1 160px; min-width: 0; font-size: var(--t-2); overflow-wrap: anywhere; }
 .tg-here { margin: 0; font-size: var(--t-2); color: var(--accent); }
 /* ==== end Room ==== */
+
+/* ==== 3.136: Plan header « One bar » + the date to tap, typed hours (proposals/plan-heures) ==== */
+.pv-top { flex-wrap: wrap; row-gap: 8px; column-gap: 8px; }
+.pv-views { flex: none; padding: 2px; gap: 2px; }
+.pv-views button { min-height: 32px; padding: 0 14px; font-family: var(--f-body); font-size: var(--t-2); font-weight: 600; border-radius: calc(var(--radius) - 2px); }
+.pv-step { display: inline-flex; flex: none; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.pv-step > button { margin: 0; border: 0; border-radius: 0; min-height: 36px; box-shadow: none; }
+.pv-step > button + button { border-left: 1px solid var(--line); }
+.pv-step .dg-ib { width: 36px; height: 36px; }
+.pv-today { padding: 0 12px; font-weight: 600; }
+.pv-today[aria-disabled="true"] { color: var(--mist); font-weight: 400; }
+html.mnav-on .pv-step > button, html.mnav-on .pv-step .dg-ib { min-height: 44px; height: 44px; } /* as tall as the views (40 px buttons on a phone) */
+.pv-br { display: none; flex-basis: 100%; height: 0; }
+.dg-top .pv-h { overflow: visible; min-width: 0; }
+.pv-date { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; min-width: 0; min-height: 36px; margin: 0; padding: 4px 6px; border: 1px solid transparent; border-radius: var(--radius); background: none; box-shadow: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.pv-date > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-date small { flex: none; font: 400 var(--t-1) var(--f-body); color: var(--mist); }
+.pv-date .dg-i { align-self: center; width: 14px; height: 14px; color: var(--mist); }
+.pv-date:hover, .pv-date[aria-expanded="true"] { border-color: var(--line); }
+.dg-pchip .dg-pf { display: none; }
+@container (max-width: 719px) {
+  .pv-br { display: block; margin-top: -8px; }
+}
+@container (max-width: 520px) {
+  .pv-views { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pv-views button { min-width: 0; padding: 0 2px; font-size: var(--t-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pv-today { padding: 0 9px; font-size: var(--t-1); }
+  .pv-step .dg-ib { width: 34px; }
+  .dg-pchip:not(.on) > span { display: none; }
+  .dg-pchip:not(.on) .dg-pf { display: block; }
+  .dg-pchip:not(.on) { padding: 0 9px; }
+  .dg-pchip.on { max-width: 104px; }
+}
+.pv-pick { width: 296px; max-width: calc(100vw - 16px); padding: 10px; }
+.pv-pk-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.pv-pk-h b { font: 600 var(--t-2) var(--f-display); }
+.pv-pk-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.pv-pk-g i { font-style: normal; text-align: center; font-size: var(--t-1); color: var(--mist); padding: 2px 0 4px; }
+.pv-d { min-height: 36px; min-width: 0; padding: 0; border: 1px solid transparent; border-radius: var(--radius); background: none; box-shadow: none; color: var(--text); font: 500 var(--t-2) var(--f-body); font-variant-numeric: tabular-nums; }
+.pv-d.out { color: var(--dim); }
+.pv-d.in { background: var(--soft); }
+.pv-d[aria-current="date"] { border-color: var(--text); }
+.pv-d:hover { border-color: var(--line-2); }
+
+/* the time field (place.js ML.tfHtml): Start → End, its length, one button */
+.tf { display: grid; gap: 6px; min-width: 0; }
+.tf-row { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.tf-l { display: grid; gap: 3px; font-size: var(--t-1); font-weight: 600; color: var(--mist); }
+input.tf-in { width: 5.2em; min-height: 40px; padding: 0 10px; font: 600 var(--t-3) var(--f-body); font-variant-numeric: tabular-nums; }
+.tf-arr, .tf-len { min-height: 40px; display: inline-flex; align-items: center; color: var(--mist); }
+.tf-len { font-size: var(--t-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tf-go { margin-left: auto; min-height: 40px; }
+.tf-lens { display: flex; flex-wrap: wrap; gap: 6px; }
+.tf-lens button { min-height: 34px; padding: 0 10px; font-size: var(--t-1); }
+.tf-lens button[aria-pressed="true"] { color: var(--text); border-color: var(--text); }
+.tf-msg { margin: 0; font-size: var(--t-1); color: var(--warn); }
+.tf-msg:empty { display: none; }
+.tf-keys { margin: 0; font-size: var(--t-1); color: var(--mist); }
+@media (pointer: coarse) { .tf-keys { display: none; } }
+.pl-pop:has(.tf) { max-width: min(380px, calc(100vw - 16px)); }
+.pp-tfw { display: grid; gap: 6px; padding: 6px 6px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.pp-h { font-size: var(--t-1); font-weight: 600; color: var(--mist); }
+.pp-tff { display: block; padding: 8px 4px 2px; }
+.dg-droptf { display: grid; gap: 6px; padding: 4px; }
+.dg-droptf .hint { margin: 0; font-size: var(--t-1); }
+.pc-ribw { display: grid; gap: 6px; }
+.pc-rib-h { font-size: var(--t-1); margin-bottom: 0; }
+.pc-want { position: absolute; top: 3px; bottom: 3px; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; font-style: normal; }
+.pc-want[hidden] { display: none; }
+.dg-ed-time + .tf-msg { margin-top: -4px; }
+
+/* Today: what is running, missed or planned at a glance */
+.td-dr.now > small { color: var(--accent); }
+.td-dr.miss .td-at, .td-dr.miss > small { color: var(--warn); }
+/* ==== end 3.136 ==== */
+.pv-top .pv-h { flex: 1 1 0; min-width: 0; } /* takes the room left on its row and cuts the date rather than pushing the buttons to a new row */
+.pv-top .pv-h + .grow { display: none; }

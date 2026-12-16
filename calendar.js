@@ -17,6 +17,8 @@
       import_ics: 'Importer un .ics', export_ics: 'Exporter en .ics', ics_hint: 'Exporte ton agenda Google ou Outlook en fichier .ics, puis importe-le ici.',
       imported: '{n} événement(s) importé(s)', import_none: 'Aucun événement trouvé dans ce fichier.', reminder: 'Rappel : {title} à {time}', reminder_day: 'Demain : {title}',
       delete_event: 'Supprimer l’événement', cal_v_day: 'Jour', cal_v_week: 'Semaine', cal_v_month: 'Mois', ev_repeats: 'Se répète', ev_reminds: 'Avec rappel',
+      pv_views: 'Vue', pv_prev_day: 'Jour précédent', pv_next_day: 'Jour suivant', pv_prev_week: 'Semaine précédente', pv_next_week: 'Semaine suivante', pv_prev_month: 'Mois précédent', pv_next_month: 'Mois suivant',
+      pv_jump: 'Aller à une date', pv_today: 'aujourd’hui', pv_tomorrow: 'demain', pv_yesterday: 'hier', pv_thisweek: 'cette semaine', pv_nextweek: 'semaine prochaine', pv_lastweek: 'semaine dernière',
     },
     en: {
       new_event: 'Event', today_btn: 'Today', upcoming: 'Upcoming', nothing_upcoming: 'Nothing planned in the next 14 days.',
@@ -30,6 +32,8 @@
       import_ics: 'Import .ics', export_ics: 'Export .ics', ics_hint: 'Export your Google or Outlook calendar as an .ics file, then import it here.',
       imported: '{n} event(s) imported', import_none: 'No events found in that file.', reminder: 'Reminder: {title} at {time}', reminder_day: 'Tomorrow: {title}',
       delete_event: 'Delete event', cal_v_day: 'Day', cal_v_week: 'Week', cal_v_month: 'Month', ev_repeats: 'Repeats', ev_reminds: 'With a reminder',
+      pv_views: 'View', pv_prev_day: 'Previous day', pv_next_day: 'Next day', pv_prev_week: 'Previous week', pv_next_week: 'Next week', pv_prev_month: 'Previous month', pv_next_month: 'Next month',
+      pv_jump: 'Go to a date', pv_today: 'today', pv_tomorrow: 'tomorrow', pv_yesterday: 'yesterday', pv_thisweek: 'this week', pv_nextweek: 'next week', pv_lastweek: 'last week',
     },
   });
 
@@ -75,29 +79,109 @@
   const loc = () => ML.locale();
   const blocksOn = k => (S.blocks || []).filter(b => b.date === k);
   const sumBlocks = blocks => tn('blocks_planned', blocks.length, { m: fmtMins(blocks.reduce((a, b) => a + b.mins, 0)) });
-  // 3.114 (D1 of proposals/today-plan): Day / Week / Month is one small menu in the header (« Jour ▾ »), not a row of
-  // three buttons that took a line of its own on a phone
-  const viewsSeg = () => `<button type="button" class="ghost small cal-vbtn" data-calvmenu aria-haspopup="true" aria-expanded="false" aria-label="${esc(t('tab_cal') + ' : ' + t('cal_v_' + viewNow()))}">${esc(t('cal_v_' + viewNow()))}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>`;
-  ML.calViewsSeg = viewsSeg;
-  let vMenu = null;
-  const closeVMenu = () => { if (vMenu) { vMenu.remove(); vMenu = null; } document.querySelectorAll('[data-calvmenu][aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false')); };
-  function openVMenu(btn) {
-    closeVMenu();
-    vMenu = document.createElement('div'); vMenu.className = 'pl-pop dg-pop cal-vmenu'; vMenu.setAttribute('role', 'menu');
-    vMenu.innerHTML = VIEWS.map(k => `<button type="button" class="pp-it" role="menuitemradio" aria-checked="${k === viewNow()}" data-calv="${k}">${esc(t('cal_v_' + k))}</button>`).join('');
-    document.body.append(vMenu); btn.setAttribute('aria-expanded', 'true');
-    const a = btn.getBoundingClientRect(), r = vMenu.getBoundingClientRect();
-    vMenu.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px';
-    vMenu.style.top = (a.bottom + r.height + 6 > innerHeight - 8 ? a.top - r.height - 6 : a.bottom + 6) + 'px';
-    const cur = vMenu.querySelector('[aria-checked="true"]'); if (cur) cur.focus({ preventScroll: true });
-    vMenu.addEventListener('click', e => { const b = e.target.closest('[data-calv]'); if (!b) return; closeVMenu(); setCalView(b.dataset.calv); });
+  // 3.136 (proposals/plan-heures, A « One bar » + the date to tap): one header for the three views. Day | Week | Month
+  // always in view, ‹ Today › as one group (Today pales when it is already shown instead of coming and going), the date
+  // in full with a word when it helps (today, next week); a tap on the date opens a month to jump to any day.
+  // daygrid.js builds Day and Week around these parts, render() below builds Month. (3.114's « Jour ▾ » menu is gone.)
+  const ico = k => ML.dgIcon(k);
+  const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const viewsSeg = () => `<div class="seg-toggle pv-views" role="group" aria-label="${esc(t('pv_views'))}">${VIEWS.map(k => `<button type="button" data-calv="${k}" aria-pressed="${k === viewNow()}">${esc(t('cal_v_' + k))}</button>`).join('')}</div>`;
+  const stepHtml = (attr, atToday) => {
+    const v = viewNow(), p = t('pv_prev_' + v), n = t('pv_next_' + v);
+    return `<div class="pv-step" role="group">
+      <button type="button" class="ghost icon-only dg-ib" data-${attr}="prev" aria-label="${esc(p)}" title="${esc(p)} (←)">${ico('l')}</button>
+      <button type="button" class="ghost small pv-today" data-${attr}="today" title="${esc(t('today_btn'))} (T)" ${atToday ? 'aria-disabled="true"' : ''}>${esc(t('today_btn'))}</button>
+      <button type="button" class="ghost icon-only dg-ib" data-${attr}="next" aria-label="${esc(n)}" title="${esc(n)} (→)">${ico('r')}</button>
+    </div>`;
+  };
+  const dateHtml = (label, tag) => `<h3 class="dg-title pv-h"><button type="button" class="pv-date" data-pvdate aria-haspopup="dialog" aria-expanded="false" title="${esc(t('pv_jump'))}"><span>${esc(cap1(label))}</span>${tag ? ` <small>${esc(tag)}</small>` : ''}${ico('down')}</button></h3>`;
+  ML.planHead = { views: viewsSeg, step: stepHtml, date: dateHtml };
+  // The word beside the date
+  ML.planTag = (v, k) => {
+    const td = today();
+    if (v === 'day') return k === td ? t('pv_today') : k === addDays(td, 1) ? t('pv_tomorrow') : k === addDays(td, -1) ? t('pv_yesterday') : '';
+    if (v !== 'week') return '';
+    const w = weekStart(k), w0 = weekStart(td);
+    return w === w0 ? t('pv_thisweek') : w === addDays(w0, 7) ? t('pv_nextweek') : w === addDays(w0, -7) ? t('pv_lastweek') : '';
+  };
+
+  /* ---------- The month to jump to a day (a tap on the date) ---------- */
+  let pick = null, pickM = null, pickBtn = null;
+  const shownDay = () => (viewNow() === 'day' ? (S.planner && S.planner.date) || today() : S.cal.sel || today());
+  function closePick(focus) {
+    if (!pick) return;
+    pick.remove(); pick = null;
+    if (pickBtn) { pickBtn.setAttribute('aria-expanded', 'false'); if (focus && document.contains(pickBtn)) pickBtn.focus({ preventScroll: true }); }
+    pickBtn = null;
+  }
+  function pickHtml(focusK) {
+    const [y, m] = pickM.split('-').map(Number), first = new Date(y, m - 1, 1), start = addDays(dayKey(first), -((first.getDay() + 6) % 7));
+    const v = viewNow(), k0 = shownDay(), ws = weekStart(k0), td = today();
+    const inRange = k => (v === 'day' ? k === k0 : v === 'week' ? k >= ws && k <= addDays(ws, 6) : false);
+    const wd = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(loc(), { weekday: 'narrow' }));
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const k = addDays(start, i), d = parseDay(k);
+      cells += `<button type="button" class="pv-d${monthOf(k) !== pickM ? ' out' : ''}${inRange(k) ? ' in' : ''}" data-pvk="${k}" tabindex="${k === focusK ? 0 : -1}"${k === td ? ' aria-current="date"' : ''} aria-label="${esc(d.toLocaleDateString(loc(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}">${d.getDate()}</button>`;
+    }
+    return `<div class="pv-pk-h"><button type="button" class="ghost icon-only dg-ib" data-pvm="-1" aria-label="${esc(t('pv_prev_month'))}">${ico('l')}</button><b>${esc(cap1(first.toLocaleDateString(loc(), { month: 'long', year: 'numeric' })))}</b><button type="button" class="ghost icon-only dg-ib" data-pvm="1" aria-label="${esc(t('pv_next_month'))}">${ico('r')}</button></div>
+      <div class="pv-pk-g">${wd.map(x => `<i aria-hidden="true">${esc(x)}</i>`).join('')}${cells}</div>`;
+  }
+  function openPick(btn) {
+    closePick();
+    const k0 = shownDay(); pickM = monthOf(k0); pickBtn = btn;
+    pick = document.createElement('div'); pick.className = 'pl-pop dg-pop pv-pick';
+    pick.setAttribute('role', 'dialog'); pick.setAttribute('aria-label', t('pv_jump'));
+    pick.innerHTML = pickHtml(k0);
+    document.body.append(pick); btn.setAttribute('aria-expanded', 'true');
+    const a = btn.getBoundingClientRect(), r = pick.getBoundingClientRect();
+    pick.style.left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8)) + 'px';
+    pick.style.top = (a.bottom + r.height + 6 > innerHeight - 8 ? Math.max(8, a.top - r.height - 6) : a.bottom + 6) + 'px';
+    const f = pick.querySelector('[tabindex="0"]'); if (f) f.focus({ preventScroll: true });
+  }
+  function pickGo(k) {
+    closePick();
+    const v = viewNow();
+    if (v === 'day') { S.planner.date = k === today() ? null : k; save(); ML.dgRender('day'); }
+    else { S.cal.sel = k; S.cal.month = monthOf(k); save(); render(); }
+    const b = document.querySelector('[data-pvdate]'); if (b) b.focus({ preventScroll: true });
+  }
+  function pickMonth(dir, focusK) {
+    const [y, m] = pickM.split('-').map(Number);
+    pickM = dayKey(new Date(y, m - 1 + dir, 1)).slice(0, 7);
+    pick.innerHTML = pickHtml(focusK || pickM + '-01');
   }
   document.addEventListener('click', e => {
-    const b = e.target.closest && e.target.closest('[data-calvmenu]');
-    if (b) { if (vMenu) closeVMenu(); else openVMenu(b); return; }
-    if (vMenu && !vMenu.contains(e.target)) closeVMenu();
+    const b = e.target.closest && e.target.closest('[data-pvdate]');
+    if (b) { if (pick && pickBtn === b) closePick(); else openPick(b); return; }
+    if (!pick) return;
+    if (!pick.contains(e.target)) { closePick(); return; }
+    const m = e.target.closest('[data-pvm]');
+    if (m) { pickMonth(+m.dataset.pvm); const nb = pick.querySelector(`[data-pvm="${m.dataset.pvm}"]`); if (nb) nb.focus({ preventScroll: true }); return; }
+    const d = e.target.closest('[data-pvk]'); if (d) pickGo(d.dataset.pvk);
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && vMenu) closeVMenu(); });
+  // Arrows move a day or a week, Page Up / Down a month, Escape closes (daygrid.js leaves keys inside the month alone)
+  document.addEventListener('keydown', e => {
+    if (!pick) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePick(true); return; }
+    const d = e.target.closest && e.target.closest('.pv-pick [data-pvk]'); if (!d) return;
+    const mv = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+    let k = null;
+    if (mv) k = addDays(d.dataset.pvk, mv);
+    else if (e.key === 'PageUp' || e.key === 'PageDown') { // the same day of the month, or its last day
+      const dd = parseDay(d.dataset.pvk), n = dd.getDate(); dd.setDate(1); dd.setMonth(dd.getMonth() + (e.key === 'PageDown' ? 1 : -1));
+      dd.setDate(Math.min(n, new Date(dd.getFullYear(), dd.getMonth() + 1, 0).getDate())); k = dayKey(dd);
+    }
+    if (k == null) return;
+    e.preventDefault(); e.stopPropagation();
+    if (monthOf(k) !== pickM) { pickM = monthOf(k); pick.innerHTML = pickHtml(k); }
+    else pick.querySelectorAll('[data-pvk]').forEach(x => { x.tabIndex = x.dataset.pvk === k ? 0 : -1; });
+    const f = pick.querySelector(`[data-pvk="${k}"]`); if (f) f.focus({ preventScroll: true });
+  }, true);
+  on('tab', () => closePick());
+  addEventListener('resize', () => closePick());
+  document.addEventListener('scroll', e => { if (pick && !pick.contains(e.target)) closePick(); }, true);
+
   function setCalView(v) {
     if (v === 'day') { if (S.tab !== 'day') ML.plannerGoto(S.cal.sel || today()); return; }
     if (S.tab === 'day') { S.cal.sel = (S.planner && S.planner.date) || today(); S.cal.month = monthOf(S.cal.sel); } // the week or month of the day on screen
@@ -112,11 +196,13 @@
     visible: () => S.tab === 'cal' && view() === 'week',
     days: weekDays,
     focus: () => S.cal.sel || today(),
-    title: () => {
+    title: wide => { // the month in full when there is room
       const ws = weekStart(S.cal.sel || today()), a = parseDay(ws), b = parseDay(addDays(ws, 6));
-      if (a.getMonth() === b.getMonth()) return a.getDate() + '–' + b.toLocaleDateString(loc(), { day: 'numeric', month: 'long', year: 'numeric' });
-      return a.toLocaleDateString(loc(), { day: 'numeric', month: 'short' }) + ' – ' + b.toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' });
+      const yr = b.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {};
+      if (a.getMonth() === b.getMonth()) return a.getDate() + ' – ' + b.toLocaleDateString(loc(), { day: 'numeric', month: wide ? 'long' : 'short', ...yr });
+      return a.toLocaleDateString(loc(), { day: 'numeric', month: 'short' }) + ' – ' + b.toLocaleDateString(loc(), { day: 'numeric', month: 'short', ...yr });
     },
+    tag: () => ML.planTag('week', S.cal.sel || today()),
     showToday: () => !weekDays().includes(today()),
     nav: dir => { S.cal.sel = addDays(S.cal.sel || today(), dir * 7); S.cal.month = monthOf(S.cal.sel); },
     goToday: () => { S.cal.sel = today(); S.cal.month = monthOf(S.cal.sel); },
@@ -124,7 +210,6 @@
     autoPlan: weekAutoPlan,
     autoLabel: () => t('dg_autoweek'),
     defaultKind: 'ev',
-    extraHead: viewsSeg,
   });
   // Auto-plan the week: each open task not placed this week goes to the first day (from today) with a free slot
   function weekAutoPlan() {
@@ -160,13 +245,10 @@
     const [y, m] = C.month.split('-').map(Number);
     const first = new Date(y, m - 1, 1);
     root.innerHTML = `
-      <div class="dg-top cal-mhead">
-        <button type="button" class="ghost icon-only dg-ib" data-cal="prev" aria-label="‹">${ML.dgIcon('l')}</button>
-        <h3 class="dg-title">${esc(first.toLocaleDateString(loc(), y === new Date().getFullYear() ? { month: 'long' } : { month: 'long', year: 'numeric' }))}</h3>
-        <button type="button" class="ghost icon-only dg-ib" data-cal="next" aria-label="›">${ML.dgIcon('r')}</button>
-        ${monthOf(today()) !== C.month ? `<button type="button" class="ghost small" data-cal="today">${esc(t('today_btn'))}</button>` : ''}
+      <div class="dg-top pv-top cal-mhead">
+        ${viewsSeg()}${stepHtml('cal', monthOf(today()) === C.month)}<span class="pv-br" aria-hidden="true"></span>
+        ${dateHtml(first.toLocaleDateString(loc(), { month: 'long', year: 'numeric' }), '')}
         <span class="grow"></span>
-        ${viewsSeg()}
         <button type="button" class="primary small dg-add" data-cal="new" aria-label="${esc(t('dg_add'))}">${ML.dgIcon('plus')}<span>${esc(t('dg_add'))}</span></button>
       </div>
       ${monthHtml(C, y, m, first)}

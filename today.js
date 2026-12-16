@@ -31,10 +31,10 @@
   // 3.124 (proposals/today-v2, A « le cap »): suggestions with a reason, « Close the day », the day line
   ML.addStrings({
     fr: { td_w_late1: '1 jour de retard', td_w_late: '{n} jours de retard', td_w_due: 'Pour aujourd’hui', td_w_pin: 'Épinglée pour aujourd’hui', td_w_soon: 'Pour demain', td_w_morn: 'longue, mieux ce matin', td_w_eve: 'courte, tient ce soir', td_w_fit: 'tient avant {name}', td_w_slice: '{m} maintenant', td_w_quick: 'Rapide', td_w_next: 'Suivante dans ta liste', td_w_now: 'Placée maintenant', td_free: '{d} de libre avant {name}', td_or: 'Ou',
-      td_dn: '{n} faites', td_dn_one: '1 faite', td_cl_h: 'Clore la journée', td_cl_focus: 'de focus', td_cl_goal: 'de focus · objectif {g}', td_cl_of: '{a} sur {b}', td_cl_done: 'faites', td_clm: 'Passer {n} à demain', td_clm_one: 'Passer 1 à demain', td_cl_hint: 'Décoche une tâche pour la laisser où elle est', td_cl_not: 'Pas maintenant', td_cl_closed: 'Journée close', td_clmv: '{n} passées à demain', td_clmv_one: '1 passée à demain', td_cl_undo: 'Annuler', td_cards: '{n} cartes à revoir', td_cards_one: '1 carte à revoir', tdp_thread: 'Fil de la journée',
+      td_left: 'reste {m}', td_missed: 'manqué', td_dn: '{n} faites', td_dn_one: '1 faite', td_cl_h: 'Clore la journée', td_cl_focus: 'de focus', td_cl_goal: 'de focus · objectif {g}', td_cl_of: '{a} sur {b}', td_cl_done: 'faites', td_clm: 'Passer {n} à demain', td_clm_one: 'Passer 1 à demain', td_cl_hint: 'Décoche une tâche pour la laisser où elle est', td_cl_not: 'Pas maintenant', td_cl_closed: 'Journée close', td_clmv: '{n} passées à demain', td_clmv_one: '1 passée à demain', td_cl_undo: 'Annuler', td_cards: '{n} cartes à revoir', td_cards_one: '1 carte à revoir', tdp_thread: 'Fil de la journée',
       td_dl_h: 'Échéances', td_dl_sub: '14 prochains jours', td_dl_of: '{p} placées sur {e}', td_dl_none: 'rien de placé', td_dl_all: 'tout est placé', td_dl_more: '+{n} dans Plan', tdp_deadlines: 'Échéances' },
     en: { td_w_late1: '1 day late', td_w_late: '{n} days late', td_w_due: 'Due today', td_w_pin: 'Pinned for today', td_w_soon: 'Due tomorrow', td_w_morn: 'long, best this morning', td_w_eve: 'short, fits tonight', td_w_fit: 'fits before {name}', td_w_slice: '{m} of it now', td_w_quick: 'Quick', td_w_next: 'Next in your list', td_w_now: 'Placed now', td_free: '{d} free before {name}', td_or: 'Or',
-      td_dn: '{n} done', td_dn_one: '1 done', td_cl_h: 'Close the day', td_cl_focus: 'focus', td_cl_goal: 'focus · goal {g}', td_cl_of: '{a} of {b}', td_cl_done: 'done', td_clm: 'Move {n} to tomorrow', td_clm_one: 'Move 1 to tomorrow', td_cl_hint: 'Untick one to leave it where it is', td_cl_not: 'Not now', td_cl_closed: 'Day closed', td_clmv: '{n} moved to tomorrow', td_clmv_one: '1 moved to tomorrow', td_cl_undo: 'Undo', td_cards: '{n} cards due', td_cards_one: '1 card due', tdp_thread: 'Day line',
+      td_left: '{m} left', td_missed: 'missed', td_dn: '{n} done', td_dn_one: '1 done', td_cl_h: 'Close the day', td_cl_focus: 'focus', td_cl_goal: 'focus · goal {g}', td_cl_of: '{a} of {b}', td_cl_done: 'done', td_clm: 'Move {n} to tomorrow', td_clm_one: 'Move 1 to tomorrow', td_cl_hint: 'Untick one to leave it where it is', td_cl_not: 'Not now', td_cl_closed: 'Day closed', td_clmv: '{n} moved to tomorrow', td_clmv_one: '1 moved to tomorrow', td_cl_undo: 'Undo', td_cards: '{n} cards due', td_cards_one: '1 card due', tdp_thread: 'Day line',
       td_dl_h: 'Deadlines', td_dl_sub: 'next 14 days', td_dl_of: '{p} of {e} placed', td_dl_none: 'nothing placed', td_dl_all: 'all placed', td_dl_more: '+{n} in Plan', tdp_deadlines: 'Deadlines' },
   });
   ML.defaults(() => ({ sessMode: true }));
@@ -67,8 +67,11 @@
     const now = nowMins();
     return rows.map(r => {
       const cur = r.at <= now && r.end > now, past = r.end <= now;
+      // 3.136: running, planned and missed at a glance: the current row says what is left, a block gone by undone says so
+      const missed = past && !r.done && r.kind === 'bl' && r.check;
+      const aside = cur && !r.done ? t('td_left', { m: fmtMins(r.end - now) }) : missed ? t('td_missed') : fmtMins(r.end - r.at);
       const box = r.kind === 'bl' && r.check ? `<button type="button" class="td-ck ${r.done ? 'on' : ''}" data-bck="${r.b.id}" aria-pressed="${r.done}" aria-label="${esc(t(r.done ? 'mark_undone' : 'mark_done') + ' : ' + r.title)}">${CK}</button>` : `<span class="td-dot ${r.kind}" aria-hidden="true"></span>`;
-      return `<div class="td-dr ${r.kind}${cur ? ' now' : ''}${past && !r.done ? ' past' : ''}${r.done ? ' done' : ''}"><span class="td-at">${esc(hm(r.at))}</span>${box}<button type="button" class="td-dt" data-go="${r.kind === 'ev' ? 'cal' : 'day'}">${esc(r.title)}</button><small>${esc(fmtMins(r.end - r.at))}</small></div>`;
+      return `<div class="td-dr ${r.kind}${cur ? ' now' : ''}${past && !r.done ? ' past' : ''}${missed ? ' miss' : ''}${r.done ? ' done' : ''}"><span class="td-at">${esc(hm(r.at))}</span>${box}<button type="button" class="td-dt" data-go="${r.kind === 'ev' ? 'cal' : 'day'}">${esc(r.title)}</button><small>${esc(aside)}</small></div>`;
     }).join('');
   }
   function untimed(rows) {
